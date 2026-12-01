@@ -7,7 +7,7 @@ namespace Homesteadier.Tests;
 
 public class FarmMemberTests
 {
-    private static async Task<FarmRoleTypeResponse> RoleAsync(ApiSession s, string name)
+    internal static async Task<FarmRoleTypeResponse> RoleAsync(ApiSession s, string name)
     {
         var roles = await ApiSession.ReadAsync<List<FarmRoleTypeResponse>>(await s.GetAsync("/api/FarmRoleTypes"));
         return roles.Single(r => r.Name == name);
@@ -19,7 +19,7 @@ public class FarmMemberTests
         return members.Single(m => m.Email == email).UserId;
     }
 
-    private static async Task AddMemberAsync(ApiSession admin, ApiSession member, ApiFactory factory, int farmId, int roleId)
+    internal static async Task AddMemberAsync(ApiSession admin, ApiSession member, ApiFactory factory, int farmId, int roleId)
     {
         await member.SignUpAsync();
         var invite = await admin.PostAsync("/api/FarmInvitations", new CreateFarmInvitationRequest

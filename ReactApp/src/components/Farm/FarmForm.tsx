@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { z } from "zod";
 import Alert from "@mui/material/Alert";
@@ -6,31 +5,38 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Form, FormSubmitButton, FormTextField } from "../Form";
-import { CreateFarmViewModel } from "../../viewModels/CreateFarmViewModel";
+import type { FarmFormViewModel } from "../../viewModels/FarmFormViewModel";
 
-const createFarmSchema = z.object({
-  name: z.string().min(1, "Farm name is required"),
-  addressLine: z.string(),
-  city: z.string(),
-  state: z.string(),
-  postalCode: z.string(),
-  country: z.string(),
+// Lengths mirror the farms table (and the API's request validation).
+const farmSchema = z.object({
+  name: z.string().trim().min(1, "Farm name is required").max(255, "Use 255 characters or fewer"),
+  addressLine: z.string().max(255, "Use 255 characters or fewer"),
+  city: z.string().max(100, "Use 100 characters or fewer"),
+  state: z.string().max(100, "Use 100 characters or fewer"),
+  postalCode: z.string().max(20, "Use 20 characters or fewer"),
+  country: z.string().max(100, "Use 100 characters or fewer"),
 });
 
-export const FarmCreateForm = observer(() => {
-  const viewModel = useMemo(() => new CreateFarmViewModel(), []);
+interface FarmFormProps {
+  viewModel: FarmFormViewModel;
+}
 
+/** Create-or-edit form for a farm; the mode comes from the view model. */
+export const FarmForm = observer(({ viewModel }: FarmFormProps) => {
   return (
     <div className="farm-create-form">
-      <Form schema={createFarmSchema} values={viewModel.values} onSubmit={viewModel.submit}>
-        <Typography variant="h4" component="h1" align="center" sx={{ mb: 1 }}>
-          Create Your Farm
+      <Form schema={farmSchema} values={viewModel.values} onSubmit={viewModel.submit}>
+        <Typography variant="h4" component="h1" align="center" sx={{ mb: viewModel.isEditing ? 3 : 1 }}>
+          {viewModel.isEditing ? "Edit Farm" : "Create Your Farm"}
         </Typography>
-        <Typography align="center" sx={{ mb: 3 }}>
-          You're not associated with any farms yet. Create one to get started.
-        </Typography>
+        {!viewModel.isEditing && (
+          <Typography align="center" sx={{ mb: 3 }}>
+            You're not associated with any farms yet. Create one to get started.
+          </Typography>
+        )}
 
         <Stack spacing={2}>
+          {viewModel.successMessage && <Alert severity="success">{viewModel.successMessage}</Alert>}
           {viewModel.errorMessage && <Alert severity="error">{viewModel.errorMessage}</Alert>}
 
           <FormTextField
@@ -100,7 +106,7 @@ export const FarmCreateForm = observer(() => {
           )}
 
           <FormSubmitButton variant="contained" fullWidth disabled={viewModel.isGeocoding}>
-            Create Farm
+            {viewModel.isEditing ? "Save Changes" : "Create Farm"}
           </FormSubmitButton>
         </Stack>
       </Form>

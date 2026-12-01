@@ -52,6 +52,23 @@ public class FarmController : ControllerBase
         };
     }
 
+    [HttpPut("{farmId:int}")]
+    public async Task<ActionResult<FarmResponse>> Update(int farmId, UpdateFarmRequest request)
+    {
+        var userId = User.UserId();
+        if (userId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _farmService.UpdateAsync(userId.Value, farmId, request);
+        return result.Status switch
+        {
+            UpdateFarmStatus.Success => Ok(FarmResponse.FromEntity(result.Value)),
+            _ => Forbid(),
+        };
+    }
+
     [HttpGet("{farmId:int}/members")]
     public async Task<ActionResult<List<FarmMemberResponse>>> GetMembers(int farmId)
     {

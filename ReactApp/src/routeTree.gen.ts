@@ -21,6 +21,7 @@ import { Route as AuthenticatedInviteMemberRouteImport } from './routes/_authent
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated.home'
 import { Route as AuthenticatedGardenRouteImport } from './routes/_authenticated.garden'
 import { Route as AuthenticatedFarmMembersRouteImport } from './routes/_authenticated.farm-members'
+import { Route as AuthenticatedEditFarmRouteImport } from './routes/_authenticated.edit-farm'
 import { Route as AuthenticatedConstructionRouteImport } from './routes/_authenticated.construction'
 import { Route as AuthenticatedChangePasswordRouteImport } from './routes/_authenticated.change-password'
 
@@ -85,6 +86,11 @@ const AuthenticatedFarmMembersRoute =
     path: '/farm-members',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedEditFarmRoute = AuthenticatedEditFarmRouteImport.update({
+  id: '/edit-farm',
+  path: '/edit-farm',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedConstructionRoute =
   AuthenticatedConstructionRouteImport.update({
     id: '/construction',
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/change-password': typeof AuthenticatedChangePasswordRoute
   '/construction': typeof AuthenticatedConstructionRoute
+  '/edit-farm': typeof AuthenticatedEditFarmRoute
   '/farm-members': typeof AuthenticatedFarmMembersRoute
   '/garden': typeof AuthenticatedGardenRoute
   '/home': typeof AuthenticatedHomeRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/change-password': typeof AuthenticatedChangePasswordRoute
   '/construction': typeof AuthenticatedConstructionRoute
+  '/edit-farm': typeof AuthenticatedEditFarmRoute
   '/farm-members': typeof AuthenticatedFarmMembersRoute
   '/garden': typeof AuthenticatedGardenRoute
   '/home': typeof AuthenticatedHomeRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/change-password': typeof AuthenticatedChangePasswordRoute
   '/_authenticated/construction': typeof AuthenticatedConstructionRoute
+  '/_authenticated/edit-farm': typeof AuthenticatedEditFarmRoute
   '/_authenticated/farm-members': typeof AuthenticatedFarmMembersRoute
   '/_authenticated/garden': typeof AuthenticatedGardenRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/change-password'
     | '/construction'
+    | '/edit-farm'
     | '/farm-members'
     | '/garden'
     | '/home'
@@ -171,6 +181,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/change-password'
     | '/construction'
+    | '/edit-farm'
     | '/farm-members'
     | '/garden'
     | '/home'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_authenticated/change-password'
     | '/_authenticated/construction'
+    | '/_authenticated/edit-farm'
     | '/_authenticated/farm-members'
     | '/_authenticated/garden'
     | '/_authenticated/home'
@@ -290,6 +302,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFarmMembersRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/edit-farm': {
+      id: '/_authenticated/edit-farm'
+      path: '/edit-farm'
+      fullPath: '/edit-farm'
+      preLoaderRoute: typeof AuthenticatedEditFarmRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/construction': {
       id: '/_authenticated/construction'
       path: '/construction'
@@ -310,6 +329,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteChildren {
   AuthenticatedChangePasswordRoute: typeof AuthenticatedChangePasswordRoute
   AuthenticatedConstructionRoute: typeof AuthenticatedConstructionRoute
+  AuthenticatedEditFarmRoute: typeof AuthenticatedEditFarmRoute
   AuthenticatedFarmMembersRoute: typeof AuthenticatedFarmMembersRoute
   AuthenticatedGardenRoute: typeof AuthenticatedGardenRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
@@ -320,6 +340,7 @@ interface AuthenticatedRouteChildren {
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedChangePasswordRoute: AuthenticatedChangePasswordRoute,
   AuthenticatedConstructionRoute: AuthenticatedConstructionRoute,
+  AuthenticatedEditFarmRoute: AuthenticatedEditFarmRoute,
   AuthenticatedFarmMembersRoute: AuthenticatedFarmMembersRoute,
   AuthenticatedGardenRoute: AuthenticatedGardenRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,

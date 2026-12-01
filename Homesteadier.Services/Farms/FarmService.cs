@@ -13,6 +13,9 @@ public interface IFarmService
     /// <summary>Creates a farm and makes the creator its admin. Returns the new membership.</summary>
     Task<FarmResult<CreateFarmStatus, UserFarm>> CreateAsync(int userId, CreateFarmRequest request);
 
+    /// <summary>Replaces a farm's details. Admin only. Returns the caller's membership with the updated farm.</summary>
+    Task<FarmResult<UpdateFarmStatus, UserFarm>> UpdateAsync(int callerId, int farmId, UpdateFarmRequest request);
+
     /// <summary>Lists a farm's members. Admin only.</summary>
     Task<FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>> GetMembersAsync(int callerId, int farmId);
 
@@ -100,6 +103,41 @@ internal class FarmService : IFarmService
         await _userFarmRepository.SaveChangesAsync();
 
         return FarmResult<CreateFarmStatus, UserFarm>.Succeeded(CreateFarmStatus.Success, userFarm);
+    }
+
+    public async Task<FarmResult<UpdateFarmStatus, UserFarm>> UpdateAsync(
+        int callerId, int farmId, UpdateFarmRequest request)
+    {
+        var membership = await _userFarmRepository.GetByUserAndFarmAsync(callerId, farmId);
+        if (membership is null || membership.FarmRoleType.Name != OwnerRoleName)
+        {
+            return FarmResult<UpdateFarmStatus, UserFarm>.Failed(UpdateFarmStatus.NotFarmAdmin);
+        }
+
+        // Tracked (FindAsync), so SaveChanges writes only the columns that actually changed.
+        var farm = await _farmRepository.GetByIdAsync(farmId);
+        if (farm is null)
+        {
+            // Unreachable while user_farms.farm_id is a foreign key, but never write through a null.
+            return FarmResult<UpdateFarmStatus, UserFarm>.Failed(UpdateFarmStatus.NotFarmAdmin);
+        }
+
+        farm.Name = request.Name;
+        farm.AddressLine = request.AddressLine;
+        farm.City = request.City;
+        farm.State = request.State;
+        farm.PostalCode = request.PostalCode;
+        farm.Country = request.Country;
+        farm.Latitude = request.Latitude!.Value;   // [Required] on the request guarantees a value
+        farm.Longitude = request.Longitude!.Value;
+        // No trigger maintains updated_at. UtcNow, not Now: Npgsql rejects a Local-kind DateTime
+        // for a timestamptz column.
+        farm.UpdatedAt = DateTime.UtcNow;
+        await _farmRepository.SaveChangesAsync();
+
+        // The membership was read untracked; attaching the farm here only shapes the response.
+        membership.Farm = farm;
+        return FarmResult<UpdateFarmStatus, UserFarm>.Succeeded(UpdateFarmStatus.Success, membership);
     }
 
     public async Task<FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>> GetMembersAsync(int callerId, int farmId)
