@@ -12,7 +12,13 @@
 # Retry limit: at most MAX_FIX_ATTEMPTS (2) fix attempts per ISSUE (or per PR when it links no issue),
 # counted from marker comments that only github-actions[bot] can author. After the 2nd attempt, if the
 # post-PR reviewer still says "changes requested" (see the review job in claude.yml), the issue and PR get
-# `needs-human`. A 3rd label is refused here and escalates immediately. Keep the "2" in sync with claude.yml.
+# `needs-human`. Keep the "2" in sync with claude.yml.
+#
+# Reset: the owner's label RESETS the budget. Its attempt comment also carries a `<!-- claude-fix-reset -->`
+# marker, and every counter (here and in claude.yml) only counts attempt markers after the newest reset. So a
+# labelled fix is attempt 1 of 2, and the automatic loop may follow it with one more before escalating again.
+# The label also clears `needs-human` from the PR so that loop can resume. Only the owner can trigger this
+# (job `if`), and only github-actions[bot] can write the markers, so nobody else can reset the budget.
 #
 # The fixer builds and runs PR code with the Claude token present, same trust level as claude.yml's
 # work-issue job: it is only started by the repo owner, for same-repo branches.
@@ -108,16 +114,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
-          # Let the label be re-applied for another attempt (labeled events only fire on add).
-          gh pr edit "$PR" --remove-label claude-address-review || true
-
           issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
           target=${issue:-$PR}
-          used=$(gh api --paginate "repos/$REPO/issues/$target/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- claude-fix-attempt -->")) | .id' | wc -l)
           echo "issue=${issue}" >> "$GITHUB_OUTPUT"
+
+          reset_marker=""
+          if [ "$EVENT_ACTION" = "labeled" ]; then
+            # Let the label be re-applied for another round (labeled events only fire on add).
+            gh pr edit "$PR" --remove-label claude-address-review || true
+            # The owner asked for another round: reset the budget and let the automatic loop resume.
+            gh pr edit "$PR" --remove-label needs-human || true
+            reset_marker='<!-- claude-fix-reset -->'
+            used=0
+            echo "label applied by the owner: fix-attempt budget on #$target reset"
+          else
+            # Attempts since the newest reset (comments come back oldest first). Keep in sync with claude.yml.
+            used=$(gh api --paginate "repos/$REPO/issues/$target/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | .body | (if contains("<!-- claude-fix-reset -->") then "reset" else empty end), (if contains("<!-- claude-fix-attempt -->") then "attempt" else empty end)' \
+              | awk '$0 == "reset" { n = 0 } $0 == "attempt" { n++ } END { print n + 0 }')
+          fi
           echo "attempts used so far on #$target: $used of $MAX_FIX_ATTEMPTS"
 
           if [ "$used" -ge "$MAX_FIX_ATTEMPTS" ]; then
@@ -125,7 +143,7 @@ jobs:
             gh label create needs-human --color b60205 --description "Needs a human decision or review before an agent works it" 2>/dev/null || true
             gh pr edit "$PR" --add-label needs-human
             [ -z "$issue" ] || gh issue edit "$issue" --add-label needs-human
-            printf '%s\n' "Not starting another automatic fix: this has already had $used of $MAX_FIX_ATTEMPTS fix attempts (counted on #$target). Marked \`needs-human\`; the remaining feedback needs a person." \
+            printf '%s\n' "Not starting another automatic fix: this has already had $used of $MAX_FIX_ATTEMPTS fix attempts since the last reset (counted on #$target). Marked \`needs-human\`; the remaining feedback needs a person, or the owner can add \`claude-address-review\` to reset the budget." \
               | gh pr comment "$PR" --body-file -
             exit 0
           fi
@@ -134,7 +152,11 @@ jobs:
           echo "run=true" >> "$GITHUB_OUTPUT"
           echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
           echo "start_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          printf '%s\n' '<!-- claude-fix-attempt -->' "Claude fix attempt **$attempt of $MAX_FIX_ATTEMPTS** for PR #$PR ([run]($RUN_URL))." \
+          # The reset marker (label path only) must be in this same comment: counters zero on a reset and THEN
+          # count its attempt, so the labelled fix itself uses 1 of the fresh budget.
+          note=""
+          [ -z "$reset_marker" ] || note=" The owner re-applied \`claude-address-review\`, so the attempt budget was reset."
+          printf '%s\n' ${reset_marker:+"$reset_marker"} '<!-- claude-fix-attempt -->' "Claude fix attempt **$attempt of $MAX_FIX_ATTEMPTS** for PR #$PR ([run]($RUN_URL)).$note" \
             | gh issue comment "$target" --body-file -
 
       # ---- Collect feedback deterministically, from trusted authors only. PR comments on a public repo can
