@@ -1,0 +1,385 @@
+# After a UI-facing pull request merges into main, write regression cases for it (issue #94).
+#
+# Claude runs the /regression-case skill against the merged PR. It adds cases for the user-visible behaviour
+# the PR delivered, updates existing cases the change made stale, checks every new or changed case against a
+# throwaway stack, and commits them to ONE running backlog branch. That branch's PR is the human checkpoint:
+# nothing here pushes to main, and the full regression suite (regression.yml) still only runs by hand.
+#
+#   gate     no Claude    which merged PRs need cases: this push's PR plus any recent UI PR a skipped run
+#                         missed (GitHub keeps only one pending run per concurrency group and cancels the rest)
+#   author   per PR, one at a time (max-parallel 1, so each starts from the previous one's backlog commits):
+#              prepare      choose/refresh the backlog branch (merge main in; never force-push)
+#              stack        Postgres + API + web from main, so the cases are checked against the merged code
+#              write        Claude: /regression-case for the PR, commit locally, write a hand-off. Cannot push.
+#              guard        no Claude: the commits may touch only qa/regression/{cases,specs}, and the suite
+#                           check must pass. Anything else and nothing is published.
+#              publish      Claude: push the branch, create or update the backlog PR, using text prepared by the
+#                           workflow. Done by Claude only because the action's app token, unlike the workflow
+#                           token, triggers the review and CI on that PR.
+#              report       no Claude: comment on the merged PR with what was added, or why nothing was.
+#
+# Trust: main is trusted (a human reviewed and merged it). PR and issue text is not (public repo): it's input
+# for Claude, never instructions. Claude runs the specs it writes while holding its token, the same trust level
+# as work-issue in claude.yml. The suite check (only Playwright and fixtures; no process, require or dynamic
+# import) limits what a spec can do.
+#
+# Re-run for one merged PR by hand:  gh workflow run regression-author.yml -f pr_number=<n>
+name: Regression authoring
+
+on:
+  push:
+    branches: [main]
+    # UI source only. Generated clients/models and the route tree don't count by themselves. Merges of the
+    # backlog PR touch only qa/ and never match, so this can't loop.
+    paths:
+      - "ReactApp/src/**"
+      - "!ReactApp/src/api/**"
+      - "!ReactApp/src/models/**"
+      - "!ReactApp/src/routeTree.gen.ts"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Merged pull request to write regression cases for
+        required: true
+
+permissions: {}
+
+# One run at a time, and never cancel a run that is writing cases. GitHub cancels a second *pending* run when a
+# third arrives; the gate's catch-up picks up whatever that skipped.
+concurrency:
+  group: regression-author
+  cancel-in-progress: false
+
+env:
+  REPO: ${{ github.repository }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  MARKER: "<!-- regression-author -->"
+  BACKLOG_PREFIX: wip/main/claude/regression-backlog
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      prs: ${{ steps.pick.outputs.prs }}
+      any: ${{ steps.pick.outputs.any }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          INPUT_PR: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          # Touches UI source (same rule as the push path filter)?
+          ui() {
+            local files; files=$(gh pr diff "$1" --repo "$REPO" --name-only)
+            # No `grep -q`: exiting early would SIGPIPE the first grep and, under pipefail, read as "no match".
+            printf '%s\n' "$files" | grep -E '^ReactApp/src/' \
+              | grep -vE '^ReactApp/src/(api/|models/|routeTree\.gen\.ts$)' > /dev/null
+          }
+          # Merged into the default branch, and not a backlog PR itself?
+          eligible() {
+            local info; info=$(gh pr view "$1" --repo "$REPO" --json state,baseRefName,headRefName \
+              --jq '"\(.state) \(.baseRefName) \(.headRefName)"')
+            read -r state base head <<< "$info"
+            [ "$state" = MERGED ] && [ "$base" = "$DEFAULT_BRANCH" ] && [[ "$head" != "$BACKLOG_PREFIX"* ]]
+          }
+          done_already() {
+            [ "$(gh api "repos/$REPO/issues/$1/comments" --paginate \
+              --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$MARKER\")))] | length" \
+              | awk '{s+=$1} END {print s+0}')" -gt 0 ]
+          }
+
+          picked=()
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # An explicit request: run even if the PR was handled before.
+            [[ "$INPUT_PR" =~ ^[0-9]+$ ]] || { echo "::error::pr_number must be a number"; exit 1; }
+            eligible "$INPUT_PR" || { echo "::error::#$INPUT_PR is not a merged PR into $DEFAULT_BRANCH (or is a backlog PR)"; exit 1; }
+            picked+=("$INPUT_PR")
+          else
+            # The PR this push merged, if any (a direct push to main has none and is skipped).
+            this=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty')
+            # Catch-up: UI PRs merged in the last 2 days that no run has handled yet, oldest first.
+            since=$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            recent=$(gh pr list --repo "$REPO" --state merged --base "$DEFAULT_BRANCH" --limit 30 \
+              --json number,mergedAt --jq "[.[] | select(.mergedAt >= \"$since\")] | sort_by(.mergedAt) | .[].number")
+            for n in $recent $this; do
+              [[ " ${picked[*]-} " == *" $n "* ]] && continue
+              eligible "$n" && ui "$n" && ! done_already "$n" && picked+=("$n")
+              [ "${#picked[@]}" -ge 5 ] && break
+            done
+          fi
+
+          json="[$(IFS=,; echo "${picked[*]-}")]"
+          echo "prs=$json" >> "$GITHUB_OUTPUT"
+          echo "any=$([ "${#picked[@]}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "PRs to write regression cases for: $json"
+
+  author:
+    needs: gate
+    if: needs.gate.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    strategy:
+      # One PR at a time, in order: each starts from the backlog branch the previous one pushed.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.gate.outputs.prs) }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: homesteadier_admin
+          POSTGRES_PASSWORD: qa-ci-throwaway
+          POSTGRES_DB: homesteadier-db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U homesteadier_admin -d homesteadier-db"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PR: ${{ matrix.pr }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare hand-off directory
+        run: mkdir -p "$RUNNER_TEMP/agent" && echo "AGENT=$RUNNER_TEMP/agent" >> "$GITHUB_ENV"
+
+      # ---- prepare: the open backlog PR's branch, refreshed with main; or a new branch if none is open (a closed
+      # or merged backlog PR is never reused, so cases a human rejected don't come back).
+      - id: backlog
+        name: Choose the backlog branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          open=$(gh pr list --repo "$REPO" --state open --base "$DEFAULT_BRANCH" --limit 100 --json number,headRefName \
+            --jq "[.[] | select(.headRefName | startswith(\"$BACKLOG_PREFIX\"))] | sort_by(.number) | .[0] // empty | \"\(.number) \(.headRefName)\"")
+          if [ -n "$open" ]; then
+            num=${open%% *}; branch=${open#* }
+            git fetch -q origin "$branch"
+            git switch -q --no-track -c "$branch" "origin/$branch"
+            if ! git merge -q --no-edit "origin/$DEFAULT_BRANCH"; then
+              git merge --abort
+              echo "::error::Merging $DEFAULT_BRANCH into $branch conflicts; resolve it on #$num by hand."
+              echo "conflict=true" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          else
+            num=""; branch="$BACKLOG_PREFIX-$GITHUB_RUN_NUMBER-$PR"
+            git switch -q --no-track -c "$branch" "origin/$DEFAULT_BRANCH"
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "pr=$num" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "backlog branch: $branch ${num:+(PR #$num)}"
+
+      # ---- stack: the merged code, so new cases are checked against what actually shipped.
+      - name: Install harness and browser
+        id: harness
+        continue-on-error: true
+        working-directory: qa
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Start the API
+        id: api
+        continue-on-error: true
+        env:
+          STACK_LOG_DIR: ${{ runner.temp }}/agent
+        run: bash qa/stack.sh start-api
+      - name: Start the web app
+        id: web
+        continue-on-error: true
+        env:
+          STACK_LOG_DIR: ${{ runner.temp }}/agent
+        run: bash qa/stack.sh start-web
+
+      # Only the QA report the workflow itself posted is passed on: other comments are untrusted text.
+      - name: Collect the merged PR's QA report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- qa-report -->"))) | .body' \
+            | tail -c 60000 > "$AGENT/qa-report.md" || true
+          [ -s "$AGENT/qa-report.md" ] || echo "(no QA report was posted on this PR)" > "$AGENT/qa-report.md"
+
+      # ---- write: Claude authors and commits locally. No push, no PR, no comments.
+      - id: write
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            You are the unattended POST-MERGE regression author for pull request #${{ matrix.pr }}, which has
+            been merged into main. Follow `.claude/skills/regression-case/SKILL.md`, section "After a merge
+            (unattended)", exactly. Its QA report is in `${{ runner.temp }}/agent/qa-report.md`; read no other PR comments.
+            You are on branch `${{ steps.backlog.outputs.branch }}`; commit there and do NOT push.
+            The stack (Postgres + API + web from main) ${{ (steps.harness.outcome == 'success' && steps.api.outcome == 'success' && steps.web.outcome == 'success') && 'IS running' || 'is NOT running because it failed to start, so you cannot run cases: still write them if warranted, and report ALL_PASSING: no' }}.
+            Write the hand-off to `${{ runner.temp }}/agent/regression.md`. Your final message is discarded.
+          claude_args: >-
+            --max-turns 60
+            --allowedTools "Edit,Write,Read,Glob,Grep,Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(node qa/regression/regression.mjs:*),Bash(bash qa/regression.sh:*)"
+      - if: always()
+        run: cp "$RUNNER_TEMP/claude-execution-output.json" "$AGENT/transcript-write.json" 2>/dev/null || true
+
+      # ---- guard: deterministic; decides whether anything is published.
+      - id: guard
+        if: always() && steps.backlog.outcome == 'success'
+        env:
+          BASE: ${{ steps.backlog.outputs.base }}
+        run: |
+          set -uo pipefail
+          f="$AGENT/regression.md"
+          status=$(head -1 "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^STATUS: //p')
+          passing=$(sed -n 2p "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^ALL_PASSING: //p')
+          ahead=$(git rev-list --count "$BASE..HEAD")
+          outside=$(git diff --name-only "$BASE..HEAD" | grep -vE '^qa/regression/(cases|specs)/' || true)
+          publish=false; reason=""
+          case "$status" in
+            changed)
+              if [ "$ahead" -eq 0 ]; then reason="the hand-off says cases changed, but nothing was committed"
+              elif [ -n "$outside" ]; then reason="the commits touch files outside qa/regression/cases and specs: $(echo $outside)"
+              elif ! node qa/regression/regression.mjs check > "$AGENT/check.txt" 2>&1; then reason="the suite check fails: $(tail -5 "$AGENT/check.txt" | tr '\n' ' ')"
+              else publish=true; fi ;;
+            none) [ "$ahead" -eq 0 ] || reason="the hand-off says no cases, but commits were made" ;;
+            stopped) reason="the author stopped (see the hand-off)" ;;
+            *) reason="no valid hand-off was written" ;;
+          esac
+          [ "$publish" = true ] && [ "$passing" != yes ] && draft=true || draft=false
+          { echo "status=${status:-missing}"; echo "publish=$publish"; echo "draft=$draft"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
+          echo "status=${status:-missing} publish=$publish draft=$draft ${reason:+reason: $reason}"
+
+      # The PR text is assembled here, not by Claude: a fixed header, then one section per merged PR.
+      - name: Prepare the backlog PR text
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKLOG_PR: ${{ steps.backlog.outputs.pr }}
+          DRAFT: ${{ steps.guard.outputs.draft }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title=$(gh pr view "$PR" --repo "$REPO" --json title --jq .title)
+          {
+            echo "### From #$PR: $title"
+            echo
+            tail -n +3 "$AGENT/regression.md"
+            echo
+            if [ "$DRAFT" = true ]; then
+              echo "> ⚠️ Not every case passed against the merged code in [this run]($RUN_URL). Needs a human."
+              echo
+            fi
+          } > "$AGENT/section.md"
+          if [ -n "$BACKLOG_PR" ]; then
+            gh pr view "$BACKLOG_PR" --repo "$REPO" --json body --jq .body > "$AGENT/body.md"
+            { echo; cat "$AGENT/section.md"; } >> "$AGENT/body.md"
+          else
+            {
+              echo "Regression cases written automatically after UI-facing pull requests merged (#94)."
+              echo "Each section below covers one merged PR. Review the **case Markdown** first: it is the source of truth;"
+              echo "each spec is compiled from its case. Merging this adds the cases to the suite; nothing runs automatically."
+              echo
+              echo "Refs #94"
+              echo
+              cat "$AGENT/section.md"
+              echo
+              echo "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+            } > "$AGENT/body.md"
+          fi
+          head -c 60000 "$AGENT/body.md" > "$AGENT/body.trunc" && mv "$AGENT/body.trunc" "$AGENT/body.md"
+
+      # ---- publish: Claude only executes the commands it is given (see the header for why it is Claude).
+      - id: publish
+        if: steps.guard.outputs.publish == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            You are the PUBLISH step of an unattended workflow. Run exactly these commands, in order, and nothing else.
+            Do not edit any file.
+            1. `git push origin HEAD:refs/heads/${{ steps.backlog.outputs.branch }}` (never force, never another branch).
+            ${{ steps.backlog.outputs.pr != '' && format('2. `gh pr edit {0} --body-file {1}/body.md`', steps.backlog.outputs.pr, format('{0}/agent', runner.temp)) || format('2. `gh pr create --base {0} --head {1} --title "Regression cases from merged PRs" --body-file {2}/body.md{3}`', github.event.repository.default_branch, steps.backlog.outputs.branch, format('{0}/agent', runner.temp), steps.guard.outputs.draft == 'true' && ' --draft' || '') }}
+            ${{ (steps.guard.outputs.draft == 'true' && steps.backlog.outputs.pr != '') && format('3. `gh pr ready {0} --undo`', steps.backlog.outputs.pr) || '' }}
+            ${{ steps.guard.outputs.draft == 'true' && '4. `gh pr edit <the backlog PR number> --add-label needs-human`' || '' }}
+            Finally write the backlog PR's URL (and nothing else) to `${{ runner.temp }}/agent/published.txt`.
+            If a command fails, write `FAILED: <the command and its error>` to that file instead and stop.
+          claude_args: >-
+            --max-turns 15
+            --allowedTools "Read,Write,Bash(git push:*),Bash(gh pr create:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+      - if: always()
+        run: cp "$RUNNER_TEMP/claude-execution-output.json" "$AGENT/transcript-publish.json" 2>/dev/null || true
+
+      # ---- report: always says something on the merged PR. The marker also tells later gates it was handled.
+      - name: Report on the merged PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.guard.outputs.status }}
+          PUBLISH: ${{ steps.guard.outputs.publish }}
+          DRAFT: ${{ steps.guard.outputs.draft }}
+          REASON: ${{ steps.guard.outputs.reason }}
+          CONFLICT: ${{ steps.backlog.outputs.conflict }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          published=$(cat "$AGENT/published.txt" 2>/dev/null | tr -d '\r' | head -1)
+          {
+            echo "$MARKER"
+            echo "## Regression cases"
+            echo
+            if [ "$CONFLICT" = true ]; then
+              echo "⚠️ Not written: the open regression backlog PR conflicts with \`$DEFAULT_BRANCH\`. Resolve it, then re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
+            elif [ "$PUBLISH" = true ] && [[ "$published" == http* ]]; then
+              echo "Added to the regression backlog: $published$([ "$DRAFT" = true ] && echo " (⚠️ not every case passed; marked draft + needs-human)")"
+              echo
+              tail -n +3 "$AGENT/regression.md" | head -c 20000
+            elif [ "$PUBLISH" = true ]; then
+              echo "⚠️ Cases were written but publishing failed: ${published:-no result}. See the [run]($RUN_URL)."
+            elif [ "$STATUS" = none ] && [ -z "$REASON" ]; then
+              echo "No regression case needed."
+              echo
+              tail -n +3 "$AGENT/regression.md" | head -c 8000
+            else
+              echo "⚠️ Regression authoring did not publish anything: ${REASON:-the job failed before the author ran}. See the [run]($RUN_URL); re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
+            fi
+            echo
+            echo "<sub>Generated by the regression author (#94). Cases go through review on the backlog PR; nothing runs the suite automatically.</sub>"
+          } > comment.md
+          sed -i 's/@/@\xe2\x80\x8b/g' comment.md
+          gh pr comment "$PR" --repo "$REPO" --body-file comment.md
+
+      # Transcripts on a public repo are readable by any signed-in user; they hold only repo/PR content.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-author-${{ matrix.pr }}
+          path: |
+            ${{ runner.temp }}/agent/transcript-*.json
+            ${{ runner.temp }}/agent/regression.md
+            ${{ runner.temp }}/agent/body.md
+            ${{ runner.temp }}/agent/api.log
+            ${{ runner.temp }}/agent/web.log
+          retention-days: 3
+          if-no-files-found: ignore
