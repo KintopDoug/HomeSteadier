@@ -35,8 +35,11 @@ name: Regression authoring
 
 on:
   # Not `push`: claude-code-action refuses push events ("Unsupported event type: push"). A UI-facing push to main
-  # runs regression-author-trigger.yml (which holds the path filter), and this runs when that completes. The gate
-  # accepts only a successful trigger run for a push to the default branch.
+  # runs regression-author-trigger.yml, and this runs when that completes. The gate accepts only a successful
+  # trigger run for a push to the default branch.
+  # UI-ONLY GUARD (keep it): this runs only for user-facing web app changes. The ReactApp/src/** path filter
+  # (minus generated api/, models/, routeTree.gen.ts) lives on the trigger, because workflow_run takes no
+  # `paths:`; the gate's ui() then re-applies the same rule to every PR it picks, catch-up ones included.
   workflow_run:
     workflows: [Regression authoring trigger]
     types: [completed]
