@@ -24,7 +24,7 @@ interface FarmFormProps {
 /** Create-or-edit form for a farm; the mode comes from the view model. */
 export const FarmForm = observer(({ viewModel }: FarmFormProps) => {
   return (
-    <div className="farm-create-form">
+    <div className="farm-form">
       <Form schema={farmSchema} values={viewModel.values} onSubmit={viewModel.submit}>
         <Typography variant="h4" component="h1" align="center" sx={{ mb: viewModel.isEditing ? 3 : 1 }}>
           {viewModel.isEditing ? "Edit Farm" : "Create Your Farm"}

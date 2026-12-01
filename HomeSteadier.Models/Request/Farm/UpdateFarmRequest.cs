@@ -30,10 +30,10 @@ public class UpdateFarmRequest
     // Nullable so [Required] can tell a missing coordinate apart from 0 (a non-nullable decimal
     // would silently default to 0 and move the farm to the equator).
     [Required]
-    [Range(-90, 90)]
+    [Range(-90.0, 90.0)]
     public decimal? Latitude { get; set; }
 
     [Required]
-    [Range(-180, 180)]
+    [Range(-180.0, 180.0)]
     public decimal? Longitude { get; set; }
 }
