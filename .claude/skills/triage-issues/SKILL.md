@@ -18,7 +18,7 @@ For each issue read the body and comments (`gh issue view <n> --comments`). Wher
 
 ## 2. Assign priority
 
-First ensure the supporting labels exist (`gh label create` if missing): `blocked`, `needs-human`, and `claude-ready` (the human-applied trigger that sends an issue to the GitHub-hosted agent — never apply it yourself).
+First ensure the supporting labels exist (`gh label create` if missing): `blocked`, `needs-human`, `NEXT UP` (the lasting record of the pick in step 5), and `claude-ready` (the human-applied trigger that sends an issue to the GitHub-hosted agent — never apply it yourself).
 
 Use exactly these priority labels (create any that are missing):
 
@@ -50,6 +50,28 @@ Check for cycles; if you find one, flag it for the user instead of picking a sid
 - Apply the priority labels (replace any existing `priority:` label on that issue).
 - Add `needs-human` to any issue whose fix involves: DB migrations, auth/token/secret handling, Azure infra or `.github/workflows`, or where the issue is ambiguous enough that you would be guessing at the requirement. Add a comment saying which.
 - Print a table ordered by **ready first, then priority**: `# | title | priority | size | blocked by | needs-human | notes`.
-- Finish with **"Next up"**: the single highest-priority issue that is unblocked and not `needs-human` — this is what `/work-issue` will pick.
+- Finish with **"Next up"**, which must match the `NEXT UP` label set in step 5 and give the same reason (or say no issue qualifies and why).
+
+## 5. Pick the next issue and label it `NEXT UP`
+
+Choose one issue best suited to be worked next, and keep the `NEXT UP` label on exactly that issue.
+
+**Rule out** any issue that:
+- is blocked by an open issue (native "blocked by", "Blocked by #n" text, or a dependency you inferred in step 3),
+- is labelled `needs-human` or `blocked`,
+- already has an open PR (`Closes #n`).
+
+**Rank** what is left by priority (`P0` first, `P3` last). Break ties within the same priority, in this order:
+1. **Unblocks the most.** The issue that unblocks the most other open issues.
+2. **Codebase state.** An issue whose code is settled and ready to build on. Avoid one that edits code an open PR or a higher-ranked issue is about to rewrite (conflicts, wasted work).
+3. **Clear and verifiable.** An issue whose requirement is well defined and checkable.
+4. **Size.** The smaller one (S < M < L).
+If still tied, take the lowest issue number.
+
+**Apply:**
+- `gh issue edit <pick> --add-label "NEXT UP"`, and remove it from every other open issue (`gh issue list --label "NEXT UP" --state open`; `gh issue edit <n> --remove-label "NEXT UP"`), including one a person applied by hand.
+- If no issue qualifies, remove the label everywhere and say why in the report.
+- Comment once on the pick with the reason (priority, what it unblocks, why it beats the runner-up). If the pick is unchanged since the last triage (it already had the label), do not comment again.
+- Never apply `claude-ready`.
 
 Ask before changing anything beyond labels and the comments described above (never close, reassign, or edit issue bodies).
