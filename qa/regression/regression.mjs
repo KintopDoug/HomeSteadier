@@ -115,7 +115,9 @@ function checkSpecSource(spec, c, rel, problems) {
   lines.forEach((line, i) => {
     if (/process\.|child_process|require\(|node:|\beval\b|new Function|globalThis|XMLHttpRequest|import\(/.test(line))
       say(`line ${i + 1}: specs may only drive the browser and API (${line.trim()})`);
-    const imp = line.match(/^\s*(?:import|export)\b.*\bfrom\s+["']([^"']+)["']/);
+    // Any module specifier: `... from "x"` wherever it sits (including the last line of a multi-line import)
+    // and side-effect imports (`import "x";`), which have no `from`.
+    const imp = line.match(/\bfrom\s*["']([^"']+)["']/) ?? line.match(/^\s*import\s*["']([^"']+)["']/);
     if (imp) {
       const target = imp[1];
       const ok = target === "@playwright/test" ||
