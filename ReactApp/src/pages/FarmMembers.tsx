@@ -15,11 +15,13 @@ import { FarmMembersViewModel } from "../viewModels/FarmMembersViewModel";
 import { session } from "../stores/SessionStore";
 
 export const FarmMembers = observer(() => {
+  // Keyed on the farm: it can be picked or switched (header farm switcher) while this page is open.
+  const activeFarmId = session.activeFarm?.id;
   const viewModel = useMemo(() => {
-    const vm = new FarmMembersViewModel();
+    const vm = new FarmMembersViewModel(activeFarmId);
     vm.initialize();
     return vm;
-  }, []);
+  }, [activeFarmId]);
 
   if (session.activeFarm?.roleName !== "Admin") {
     return (
