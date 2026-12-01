@@ -5,6 +5,8 @@ import type { FarmResponse } from "../models/response/FarmResponse";
 import { FarmApi } from "../api/FarmApi";
 import { FarmRoleTypesApi } from "../api/FarmRoleTypesApi";
 import { getApiErrorMessage } from "../api/apiErrors";
+import { session } from "../stores/SessionStore";
+import { loadFarms } from "../services/loadFarms";
 
 /**
  * Members of one farm. The page creates a new instance whenever the active farm changes, so the
@@ -16,6 +18,7 @@ export class FarmMembersViewModel {
   roleOptions: FarmRoleTypeResponse[] = [];
   isLoading = true;
   errorMessage: string | null = null;
+  memberPendingRemoval: FarmMemberResponse | null = null;
 
   constructor(farmId: FarmResponse["id"]) {
     this.farmId = farmId;
@@ -55,11 +58,40 @@ export class FarmMembersViewModel {
     this.errorMessage = null;
     try {
       await FarmApi.updateMemberRoleAsync(Number(this.farmId), Number(member.userId), { farmRoleTypeId });
-      await this.initialize();
+      await this.refreshAfterMembershipChange();
     } catch (error) {
       runInAction(() => {
         this.errorMessage = getApiErrorMessage(error, "Unable to change the role. Please try again.");
       });
+    }
+  }
+
+  requestRemove(member: FarmMemberResponse) {
+    this.memberPendingRemoval = member;
+  }
+
+  cancelRemove() {
+    this.memberPendingRemoval = null;
+  }
+
+  async confirmRemove() {
+    const member = this.memberPendingRemoval;
+    this.memberPendingRemoval = null;
+    if (member) {
+      await this.remove(member);
+    }
+  }
+
+  // Own membership may have changed (removed or demoted yourself), so refresh the session's
+  // farms/active farm too; the member list is only reloaded if the farm is still ours to manage.
+  private async refreshAfterMembershipChange() {
+    try {
+      await loadFarms();
+    } catch {
+      // The change itself succeeded; a stale session is corrected on the next load.
+    }
+    if (session.activeFarm?.id === this.farmId && session.activeFarm?.roleName === "Admin") {
+      await this.initialize();
     }
   }
 
@@ -70,7 +102,7 @@ export class FarmMembersViewModel {
     this.errorMessage = null;
     try {
       await FarmApi.removeMemberAsync(Number(this.farmId), Number(member.userId));
-      await this.initialize();
+      await this.refreshAfterMembershipChange();
     } catch (error) {
       runInAction(() => {
         this.errorMessage = getApiErrorMessage(error, "Unable to remove the member. Please try again.");
