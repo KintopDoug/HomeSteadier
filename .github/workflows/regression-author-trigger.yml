@@ -1,0 +1,27 @@
+# Starts regression authoring (regression-author.yml) after a UI-facing push to main.
+#
+# This workflow does nothing itself. It exists because anthropics/claude-code-action refuses `push` events
+# ("Unsupported event type: push"): it accepts only issue/PR events and the automation events
+# workflow_dispatch, repository_dispatch, schedule and workflow_run. So the path filter lives here, on a
+# push-triggered workflow, and regression-author.yml runs on `workflow_run` when this one completes.
+name: Regression authoring trigger
+
+on:
+  push:
+    branches: [main]
+    # UI source only. Generated clients/models and the route tree don't count by themselves. Merges of the
+    # backlog PR touch only qa/ and never match, so this can't loop.
+    paths:
+      - "ReactApp/src/**"
+      - "!ReactApp/src/api/**"
+      - "!ReactApp/src/models/**"
+      - "!ReactApp/src/routeTree.gen.ts"
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "UI-facing push to main at $GITHUB_SHA; regression-author.yml runs next (workflow_run)."

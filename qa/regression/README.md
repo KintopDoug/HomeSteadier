@@ -96,7 +96,9 @@ suggested edit to the case), **flaky**, or **environment**.
 ### Cases written automatically after a merge
 
 When a PR that changes UI source (`ReactApp/src/**`, not counting generated files) merges into `main`,
-[`regression-author.yml`](../../.github/workflows/regression-author.yml) runs `/regression-case` for it:
+[`regression-author.yml`](../../.github/workflows/regression-author.yml) runs `/regression-case` for it
+(started through [`regression-author-trigger.yml`](../../.github/workflows/regression-author-trigger.yml),
+since the Claude action can't run on a `push` event):
 
 - Claude adds cases for the behaviour the PR shipped, and updates existing cases the change made stale.
 - It runs those cases against the merged code, then commits them to one running **backlog PR** (branch
