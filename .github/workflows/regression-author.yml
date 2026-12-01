@@ -58,7 +58,9 @@ concurrency:
 env:
   REPO: ${{ github.repository }}
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  # Comment markers on the merged PR: MARKER = handled for good; FAILED_MARKER = a failed attempt (retried once).
   MARKER: "<!-- regression-author -->"
+  FAILED_MARKER: "<!-- regression-author:failed -->"
   BACKLOG_PREFIX: wip/main/claude/regression-backlog
 
 jobs:
@@ -95,10 +97,17 @@ jobs:
             read -r state base head <<< "$info"
             [ "$state" = MERGED ] && [ "$base" = "$DEFAULT_BRANCH" ] && [[ "$head" != "$BACKLOG_PREFIX"* ]]
           }
+          # Our own markers on the PR, counted: "<done> <failed>".
+          markers() {
+            gh api "repos/$REPO/issues/$1/comments" --paginate \
+              --jq "[.[] | select(.user.login == \"github-actions[bot]\") | .body]
+                    | \"\([.[] | select(contains(\"$MARKER\"))] | length) \([.[] | select(contains(\"$FAILED_MARKER\"))] | length)\"" \
+              | awk '{d+=$1; f+=$2} END {print d+0, f+0}'
+          }
+          # Handled: a final outcome was posted, or it already failed twice (the first try and its one retry).
           done_already() {
-            [ "$(gh api "repos/$REPO/issues/$1/comments" --paginate \
-              --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$MARKER\")))] | length" \
-              | awk '{s+=$1} END {print s+0}')" -gt 0 ]
+            local d f; read -r d f <<< "$(markers "$1")"
+            [ "$d" -gt 0 ] || [ "$f" -ge 2 ]
           }
 
           picked=()
@@ -110,7 +119,8 @@ jobs:
           else
             # The PR this push merged, if any (a direct push to main has none and is skipped).
             this=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty')
-            # Catch-up: UI PRs merged in the last 2 days that no run has handled yet, oldest first.
+            # Catch-up: UI PRs merged in the last 2 days that no run has handled yet (including one whose run
+            # failed once: it gets one retry), oldest first.
             since=$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)
             recent=$(gh pr list --repo "$REPO" --state merged --base "$DEFAULT_BRANCH" --limit 30 \
               --json number,mergedAt --jq "[.[] | select(.mergedAt >= \"$since\")] | sort_by(.mergedAt) | .[].number")
@@ -458,31 +468,54 @@ jobs:
           REASON: ${{ steps.guard.outputs.reason }}
           CONFLICT: ${{ steps.backlog.outputs.conflict }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # A FINAL outcome (published, no case needed, or the author stopped for a reason a retry won't change)
+        # posts $MARKER, and the gate never picks the PR again. Anything else (outage, stack/guard/publish
+        # failure, conflict) posts $FAILED_MARKER: the gate retries the PR once on the next UI merge, then stops.
         run: |
           published=$(cat "$AGENT/published.txt" 2>/dev/null | tr -d '\r' | head -1)
           pubnote=$(sed -n 2p "$AGENT/published.txt" 2>/dev/null | tr -d '\r')
+          rerun="\`gh workflow run regression-author.yml -f pr_number=$PR\`"
+          final=true
           {
-            echo "$MARKER"
             echo "## Regression cases"
             echo
-            if [ "$CONFLICT" = true ]; then
-              echo "⚠️ Not written: the cases on the open regression backlog PR no longer apply on top of \`$DEFAULT_BRANCH\`. Update that PR, then re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
-            elif [ "$PUBLISH" = true ] && [[ "$published" == http* ]]; then
+            if [ "$CONFLICT" != true ] && [ "$PUBLISH" = true ] && [[ "$published" == http* ]]; then
               echo "Added to the regression backlog: $published$([ "$DRAFT" = true ] && echo " (⚠️ not every case passed; marked draft + needs-human)")$([ -n "$pubnote" ] && echo " ($pubnote)")"
               echo
               tail -n +3 "$AGENT/regression.md" | head -c 20000
-            elif [ "$PUBLISH" = true ]; then
-              echo "⚠️ Cases were written but publishing failed: ${published:-no result}. See the [run]($RUN_URL)."
-            elif [ "$STATUS" = none ] && [ -z "$REASON" ]; then
+            elif [ "$CONFLICT" != true ] && [ "$STATUS" = none ] && [ -z "$REASON" ]; then
               echo "No regression case needed."
               echo
               tail -n +3 "$AGENT/regression.md" | head -c 8000
+            elif [ "$CONFLICT" != true ] && [ "$STATUS" = stopped ]; then
+              echo "⚠️ The regression author stopped without writing cases. Its reason:"
+              echo
+              tail -n +3 "$AGENT/regression.md" | head -c 8000
+              echo
+              echo "Fix what it describes, then re-run with $rerun."
             else
-              echo "⚠️ Regression authoring did not publish anything: ${REASON:-the job failed before the author ran}. See the [run]($RUN_URL); re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
+              final=false
+              if [ "$CONFLICT" = true ]; then
+                echo "⚠️ Not written: the cases on the open regression backlog PR no longer apply on top of \`$DEFAULT_BRANCH\`. Update that PR."
+              elif [ "$PUBLISH" = true ]; then
+                echo "⚠️ Cases were written but publishing failed: ${published:-no result}. See the [run]($RUN_URL)."
+              else
+                echo "⚠️ Regression authoring did not publish anything: ${REASON:-the job failed before the author ran}. See the [run]($RUN_URL)."
+              fi
+              echo
+              prior=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$FAILED_MARKER\")))] | length" \
+                | awk '{s+=$1} END {print s+0}')
+              if [ "${prior:-0}" -eq 0 ]; then
+                echo "It will be retried once automatically with the next UI-facing merge (within 2 days), or re-run it now with $rerun."
+              else
+                echo "This was the automatic retry, so it won't be retried again. Re-run it by hand with $rerun."
+              fi
             fi
             echo
             echo "<sub>Generated by the regression author (#94). Cases go through review on the backlog PR; nothing runs the suite automatically.</sub>"
-          } > comment.md
+          } > body.md
+          { [ "$final" = true ] && echo "$MARKER" || echo "$FAILED_MARKER"; cat body.md; } > comment.md
           sed -i 's/@/@\xe2\x80\x8b/g' comment.md
           gh pr comment "$PR" --repo "$REPO" --body-file comment.md
 

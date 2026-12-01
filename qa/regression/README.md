@@ -103,6 +103,8 @@ When a PR that changes UI source (`ReactApp/src/**`, not counting generated file
   `wip/main/claude/regression-backlog-…`).
 - The merged PR gets a comment saying what was added, or why nothing was.
 - If a case didn't pass, the backlog PR becomes a draft labelled `needs-human`.
+- If a run fails (an outage, a stack or publish failure, cases that no longer apply), the PR is retried
+  once, automatically, with the next UI-facing merge. After that, only a manual re-run retries it.
 
 Nothing is ever pushed to `main`. The cases join the suite only when you merge the backlog PR, and the full
 suite still runs only by hand. To redo one PR:
