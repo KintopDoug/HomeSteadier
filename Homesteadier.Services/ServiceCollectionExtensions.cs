@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<IFarmInvitationTokenService, FarmInvitationTokenService>();
 
+        services.AddScoped<IFarmAuthorizationService, FarmAuthorizationService>();
         services.AddScoped<IFarmService, FarmService>();
         services.AddScoped<IFarmRoleTypeService, FarmRoleTypeService>();
 
