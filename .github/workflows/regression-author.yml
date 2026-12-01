@@ -5,6 +5,8 @@
 # throwaway stack, and commits them to ONE running backlog branch. That branch's PR is the human checkpoint:
 # nothing here pushes to main, and the full regression suite (regression.yml) still only runs by hand.
 #
+#   trigger  regression-author-trigger.yml: a UI-facing push to main completes it, which starts this workflow
+#            (workflow_run), because claude-code-action refuses `push` events
 #   gate     no Claude    which merged PRs need cases: this push's PR plus any recent UI PR a skipped run
 #                         missed (GitHub keeps only one pending run per concurrency group and cancels the rest)
 #   author   per PR, one at a time (max-parallel 1, so each starts from the previous one's backlog commits):
@@ -32,15 +34,13 @@
 name: Regression authoring
 
 on:
-  push:
+  # Not `push`: claude-code-action refuses push events ("Unsupported event type: push"). A UI-facing push to main
+  # runs regression-author-trigger.yml (which holds the path filter), and this runs when that completes. The gate
+  # accepts only a successful trigger run for a push to the default branch.
+  workflow_run:
+    workflows: [Regression authoring trigger]
+    types: [completed]
     branches: [main]
-    # UI source only. Generated clients/models and the route tree don't count by themselves. Merges of the
-    # backlog PR touch only qa/ and never match, so this can't loop.
-    paths:
-      - "ReactApp/src/**"
-      - "!ReactApp/src/api/**"
-      - "!ReactApp/src/models/**"
-      - "!ReactApp/src/routeTree.gen.ts"
   workflow_dispatch:
     inputs:
       pr_number:
@@ -65,6 +65,14 @@ env:
 
 jobs:
   gate:
+    # workflow_run fires for every completed trigger run: only a successful one, for a push to the default branch
+    # of this repository, counts.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -79,7 +87,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          SHA: ${{ github.sha }}
+          # Under workflow_run, github.sha is the default branch's tip when this run started, not the push that
+          # triggered it; the push's commit is the trigger run's head_sha.
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           INPUT_PR: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
@@ -300,6 +310,9 @@ jobs:
         env:
           BASE: ${{ steps.backlog.outputs.base }}
           PARENT: ${{ steps.backlog.outputs.parent }}
+          WRITE_OUTCOME: ${{ steps.write.outcome }}
+        # Runs under the default `bash -e`: every command whose failure is an expected outcome (a missing hand-off,
+        # say) must not fail the step, or no reason is recorded and the report can't say what went wrong.
         run: |
           set -uo pipefail
           # Move Claude's change (and only that) onto the backlog branch as one new commit on top of its tip, using
@@ -324,8 +337,9 @@ jobs:
             node "$clean/qa/regression/regression.mjs" check
           }
           f="$AGENT/regression.md"
-          status=$(head -1 "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^STATUS: //p')
-          passing=$(sed -n 2p "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^ALL_PASSING: //p')
+          # A missing hand-off makes head/sed fail, which pipefail + `bash -e` would turn into a crash: `|| true`.
+          status=$(head -1 "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^STATUS: //p' || true)
+          passing=$(sed -n 2p "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^ALL_PASSING: //p' || true)
           ahead=$(git rev-list --count "$BASE..HEAD")
           outside=$(git diff --name-only "$BASE..HEAD" | grep -vE '^qa/regression/(cases|specs)/' || true)
           publish=false; reason=""
@@ -338,7 +352,11 @@ jobs:
               else publish=true; echo "commit=$commit" >> "$GITHUB_OUTPUT"; fi ;;
             none) [ "$ahead" -eq 0 ] || reason="the hand-off says no cases, but commits were made" ;;
             stopped) reason="the author stopped (see the hand-off)" ;;
-            *) reason="no valid hand-off was written" ;;
+            *) if [ "$WRITE_OUTCOME" != success ]; then
+                 reason="the Claude author step did not finish (${WRITE_OUTCOME:-not run}); see its log in the run"
+               else
+                 reason="no valid hand-off was written"
+               fi ;;
           esac
           [ "$publish" = true ] && [ "$passing" != yes ] && draft=true || draft=false
           { echo "status=${status:-missing}"; echo "publish=$publish"; echo "draft=$draft"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
