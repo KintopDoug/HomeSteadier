@@ -2,6 +2,7 @@
 import { httpClient } from "./httpClient";
 import type { CreateFarmRequest } from "../models/request/CreateFarmRequest";
 import type { UpdateFarmMemberRoleRequest } from "../models/request/UpdateFarmMemberRoleRequest";
+import type { UpdateFarmRequest } from "../models/request/UpdateFarmRequest";
 import type { FarmMemberResponse } from "../models/response/FarmMemberResponse";
 import type { FarmResponse } from "../models/response/FarmResponse";
 
@@ -23,6 +24,11 @@ class FarmApiClient {
 
   async removeMemberAsync(farmId: number, memberUserId: number): Promise<void> {
     await httpClient.delete(`/api/Farm/${farmId}/members/${memberUserId}`);
+  }
+
+  async updateAsync(farmId: number, request: UpdateFarmRequest): Promise<FarmResponse> {
+    const response = await httpClient.put<FarmResponse>(`/api/Farm/${farmId}`, request);
+    return response.data;
   }
 
   async updateMemberRoleAsync(farmId: number, memberUserId: number, request: UpdateFarmMemberRoleRequest): Promise<void> {

@@ -44,6 +44,17 @@ public enum CreateFarmStatus
     OwnerRoleMissing,
 }
 
+public enum UpdateFarmStatus
+{
+    Success,
+
+    /// <summary>
+    /// The caller isn't an admin of the farm, isn't a member, or the farm doesn't exist. One status
+    /// for all three so a caller can't probe which farm ids exist.
+    /// </summary>
+    NotFarmAdmin,
+}
+
 public enum FarmMemberStatus
 {
     Success,

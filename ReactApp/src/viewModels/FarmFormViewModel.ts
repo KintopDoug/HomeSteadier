@@ -3,8 +3,9 @@ import { FarmApi } from "../api/FarmApi";
 import { getApiErrorMessage } from "../api/apiErrors";
 import { geocodeAddress } from "../services/geocoding";
 import { session } from "../stores/SessionStore";
+import type { FarmResponse } from "../models/response/FarmResponse";
 
-export interface CreateFarmFormValues {
+export interface FarmFormValues {
   name: string;
   addressLine: string;
   city: string;
@@ -17,7 +18,12 @@ export interface CreateFarmFormValues {
 // the last address-field edit before firing, instead of geocoding on every keystroke/blur.
 const GEOCODE_DEBOUNCE_MS = 600;
 
-export class CreateFarmViewModel {
+/**
+ * Backs the farm form in both modes: creating a farm (no farm passed) and editing an existing one.
+ * When editing, the fields and the resolved location start from the farm, so saving a name-only
+ * change keeps the stored coordinates; editing any address field re-geocodes as on create.
+ */
+export class FarmFormViewModel {
   name = "";
   addressLine = "";
   city = "";
@@ -25,6 +31,7 @@ export class CreateFarmViewModel {
   postalCode = "";
   country = "";
   errorMessage: string | null = null;
+  successMessage: string | null = null;
 
   isGeocoding = false;
   geocodeError: string | null = null;
@@ -36,11 +43,30 @@ export class CreateFarmViewModel {
   // Guards against an earlier, slower geocode request overwriting the result of a later one.
   private geocodeRequestId = 0;
 
-  constructor() {
+  private readonly farmId: number | null;
+
+  constructor(farm?: FarmResponse) {
+    this.farmId = farm?.id !== undefined ? Number(farm.id) : null;
+    if (farm) {
+      this.name = farm.name ?? "";
+      this.addressLine = farm.addressLine ?? "";
+      this.city = farm.city ?? "";
+      this.state = farm.state ?? "";
+      this.postalCode = farm.postalCode ?? "";
+      this.country = farm.country ?? "";
+      if (farm.latitude !== undefined && farm.longitude !== undefined) {
+        this.resolvedLatitude = Number(farm.latitude);
+        this.resolvedLongitude = Number(farm.longitude);
+      }
+    }
     makeAutoObservable(this, {}, { autoBind: true });
   }
 
-  get values(): CreateFarmFormValues {
+  get isEditing(): boolean {
+    return this.farmId !== null;
+  }
+
+  get values(): FarmFormValues {
     return {
       name: this.name,
       addressLine: this.addressLine,
@@ -97,6 +123,10 @@ export class CreateFarmViewModel {
     this.errorMessage = message;
   }
 
+  setSuccessMessage(message: string | null) {
+    this.successMessage = message;
+  }
+
   private onAddressFieldChanged() {
     this.clearResolvedLocation();
 
@@ -150,29 +180,54 @@ export class CreateFarmViewModel {
     }
   }
 
-  async submit(values: CreateFarmFormValues) {
+  async submit(values: FarmFormValues) {
     this.setErrorMessage(null);
+    this.setSuccessMessage(null);
 
     if (this.resolvedLatitude === null || this.resolvedLongitude === null) {
-      this.setErrorMessage("Please enter an address that resolves to a location before creating the farm.");
+      this.setErrorMessage(
+        `Please enter an address that resolves to a location before ${this.isEditing ? "saving" : "creating the farm"}.`,
+      );
+      return;
+    }
+
+    const request = {
+      name: values.name,
+      addressLine: values.addressLine || undefined,
+      city: values.city || undefined,
+      state: values.state || undefined,
+      postalCode: values.postalCode || undefined,
+      country: values.country || undefined,
+      latitude: this.resolvedLatitude,
+      longitude: this.resolvedLongitude,
+    };
+
+    if (this.farmId !== null) {
+      await this.update(this.farmId, request);
       return;
     }
 
     try {
-      const farm = await FarmApi.createAsync({
-        name: values.name,
-        addressLine: values.addressLine || undefined,
-        city: values.city || undefined,
-        state: values.state || undefined,
-        postalCode: values.postalCode || undefined,
-        country: values.country || undefined,
-        latitude: this.resolvedLatitude,
-        longitude: this.resolvedLongitude,
-      });
+      const farm = await FarmApi.createAsync(request);
       session.setFarms([...session.farms, farm]);
       session.setActiveFarm(farm);
     } catch (error) {
       this.setErrorMessage(getApiErrorMessage(error, "Unable to create farm. Please try again."));
+    }
+  }
+
+  private async update(farmId: number, request: Parameters<typeof FarmApi.updateAsync>[1]) {
+    try {
+      const farm = await FarmApi.updateAsync(farmId, request);
+      // Swap the farm in place so the header, farm switcher and picker show the new details
+      // without a reload.
+      session.setFarms(session.farms.map((f) => (Number(f.id) === farmId ? farm : f)));
+      if (Number(session.activeFarm?.id) === farmId) {
+        session.setActiveFarm(farm);
+      }
+      this.setSuccessMessage("Farm details saved.");
+    } catch (error) {
+      this.setErrorMessage(getApiErrorMessage(error, "Unable to update farm. Please try again."));
     }
   }
 }

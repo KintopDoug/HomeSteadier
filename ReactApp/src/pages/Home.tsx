@@ -12,7 +12,8 @@ import PetsIcon from "@mui/icons-material/Pets";
 import ConstructionIcon from "@mui/icons-material/Construction";
 import { session } from "../stores/SessionStore";
 import { HomeViewModel } from "../viewModels/HomeViewModel";
-import { FarmCreateForm } from "../components/Farm/FarmCreateForm";
+import { FarmForm } from "../components/Farm/FarmForm";
+import { FarmFormViewModel } from "../viewModels/FarmFormViewModel";
 import { FarmPicker } from "../components/Farm/FarmPicker";
 
 type Section = {
@@ -53,6 +54,7 @@ export const Home = observer(() => {
     vm.initialize();
     return vm;
   }, []);
+  const createFarmViewModel = useMemo(() => new FarmFormViewModel(), []);
 
   if (viewModel.isLoading) {
     return (
@@ -71,7 +73,7 @@ export const Home = observer(() => {
   }
 
   if (viewModel.needsFarmCreation) {
-    return <FarmCreateForm />;
+    return <FarmForm viewModel={createFarmViewModel} />;
   }
 
   if (viewModel.needsFarmSelection) {

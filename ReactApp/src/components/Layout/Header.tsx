@@ -100,6 +100,16 @@ export const Header = observer(() => {
               {session.activeFarm?.roleName === "Admin" && (
                 <MenuItem
                   component={Link}
+                  to="/edit-farm"
+                  onClick={viewModel.closeUserMenu}
+                >
+                  Edit Farm
+                </MenuItem>
+              )}
+
+              {session.activeFarm?.roleName === "Admin" && (
+                <MenuItem
+                  component={Link}
                   to="/invite-member"
                   onClick={viewModel.closeUserMenu}
                 >

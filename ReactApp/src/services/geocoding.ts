@@ -11,7 +11,7 @@ const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
  * an identifying User-Agent or Referer. Browsers block scripts from setting User-Agent, but
  * they always send Referer, which satisfies the policy for a browser-based caller like this one.
  * The public instance is rate-limited to ~1 req/sec, so callers must debounce (see
- * CreateFarmViewModel's address-change handling) rather than calling this on every keystroke.
+ * FarmFormViewModel's address-change handling) rather than calling this on every keystroke.
  */
 export async function geocodeAddress(query: string): Promise<GeocodeResult | null> {
   const url = `${NOMINATIM_SEARCH_URL}?format=json&limit=1&q=${encodeURIComponent(query)}`;
