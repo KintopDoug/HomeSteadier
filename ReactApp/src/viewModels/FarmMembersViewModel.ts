@@ -85,13 +85,20 @@ export class FarmMembersViewModel {
   // Own membership may have changed (removed or demoted yourself), so refresh the session's
   // farms/active farm too; the member list is only reloaded if the farm is still ours to manage.
   private async refreshAfterMembershipChange() {
+    let refreshFailed = false;
     try {
       await loadFarms();
     } catch {
-      this.errorMessage = "The change was saved, but your farms could not be refreshed. Reload the page.";
+      refreshFailed = true;
     }
     if (String(session.activeFarm?.id) === String(this.farmId) && session.activeFarm?.roleName === "Admin") {
       await this.initialize();
+    }
+    if (refreshFailed) {
+      // Set after initialize(), which clears errorMessage as its first step.
+      runInAction(() => {
+        this.errorMessage = "The change was saved, but your farms could not be refreshed. Reload the page.";
+      });
     }
   }
 
