@@ -290,7 +290,7 @@ jobs:
           # path. If these rules ever deny the hand-off, the guard reports "no valid hand-off": fail-safe.
           claude_args: >-
             --max-turns 60
-            --allowedTools "Read,Glob,Grep,Edit(qa/regression/cases/**),Edit(qa/regression/specs/**),Write(qa/regression/cases/**),Write(qa/regression/specs/**),Edit(/${{ runner.temp }}/agent/regression.md),Write(/${{ runner.temp }}/agent/regression.md),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(node qa/regression/regression.mjs:*),Bash(bash qa/regression.sh:*)"
+            --allowedTools "Read,Glob,Grep,Edit(qa/regression/cases/**),Edit(qa/regression/specs/**),Write(qa/regression/cases/**),Write(qa/regression/specs/**),Edit(/${{ runner.temp }}/agent/regression.md),Write(/${{ runner.temp }}/agent/regression.md),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff),Bash(git diff --staged),Bash(git log --oneline -10),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(node qa/regression/regression.mjs:*),Bash(bash qa/regression.sh:*)"
       - if: always()
         run: cp "$RUNNER_TEMP/claude-execution-output.json" "$AGENT/transcript-write.json" 2>/dev/null || true
 
@@ -387,6 +387,14 @@ jobs:
             } > "$AGENT/body.md"
           fi
           head -c 60000 "$AGENT/body.md" > "$AGENT/body.trunc" && mv "$AGENT/body.trunc" "$AGENT/body.md"
+          # Before anything is pushed with the app token, drop local git config that could redirect or intercept
+          # the push (URL rewrites, push URLs, includes, credential/http settings, alternative transports) and
+          # point origin back at this repo. The publish action then sets up its own auth.
+          git config --local --name-only --list \
+            | { grep -iE '^(url\.|include\.|includeif\.|credential|http\.|core\.(sshcommand|askpass|gitproxy)|remote\.origin\.(pushurl|receivepack|uploadpack|proxy))' || true; } \
+            | sort -u | while IFS= read -r key; do git config --local --unset-all "$key" || true; done
+          git remote set-url origin "https://github.com/$REPO.git"
+          git remote set-url --delete --push origin '.*' 2>/dev/null || true
           # The only commands the publish step may run, verbatim. BRANCH was validated against our naming scheme.
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no transplanted commit"; exit 1; }
           echo "push_cmd=git push origin $COMMIT:refs/heads/$BRANCH" >> "$GITHUB_OUTPUT"

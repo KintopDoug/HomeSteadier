@@ -98,7 +98,7 @@ Mention anything left under `## Not covered`.
 ## After a merge (unattended)
 
 `.github/workflows/regression-author.yml` runs this skill after a UI-facing PR merges into `main`. Its
-prompt names the merged PR, the branch you're on, a file holding that PR's QA report, and where to write
+prompt names the merged PR (you are on a local work branch: `main` plus the cases awaiting review), a file holding that PR's QA report, and where to write
 the hand-off. Nobody is there to answer questions, so finish with a hand-off either way.
 
 1. **Read what shipped.** Use `gh pr view <n> --json title,body,files,closingIssuesReferences`,
