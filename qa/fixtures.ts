@@ -23,15 +23,20 @@ export interface QaFarm {
 
 const unique = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
-/** Register a brand-new user through the real API. Always unique, so tests never collide. */
-export async function newUser(request: APIRequestContext, label = "qa"): Promise<QaUser> {
+/** Unique sign-up details that are NOT registered yet, for tests that drive the sign-up form themselves. */
+export function newUserDetails(label = "qa"): Omit<QaUser, "token"> {
   const id = unique();
-  const user = {
+  return {
     email: `${label}-${id}@example.com`,
     password: `Qa!${id}Aa1`,
     firstName: "Qa",
     lastName: label,
   };
+}
+
+/** Register a brand-new user through the real API. Always unique, so tests never collide. */
+export async function newUser(request: APIRequestContext, label = "qa"): Promise<QaUser> {
+  const user = newUserDetails(label);
   const response = await request.post(`${API_URL}/api/Auth/SignUp`, { data: user });
   expect(response.ok(), `SignUp failed: ${response.status()} ${await response.text()}`).toBeTruthy();
   const body = await response.json();

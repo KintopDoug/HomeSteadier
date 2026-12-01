@@ -101,10 +101,13 @@ specs.forEach((spec, i) => {
 });
 
 const plan = args.plan && fs.existsSync(args.plan) ? fs.readFileSync(args.plan, "utf8").trim() : "_(no plan file)_";
-const summary = `**${passed} passed · ${failed} failed · ${skipped} not tested** (of ${specs.length} acceptance criteria)`;
+// --noun names what each test is ("regression cases" for the regression suite); --no-plan drops the plan block.
+const noun = args.noun ?? "acceptance criteria";
+const summary = `**${passed} passed · ${failed} failed · ${skipped} not tested** (of ${specs.length} ${noun})`;
+const planBlock = "no-plan" in args ? [] : [`<details><summary>Acceptance criteria and test plan</summary>`, "", plan, "", `</details>`, ""];
 fs.writeFileSync(
   path.join(out, "report.md"),
-  [`### Test summary`, "", summary, "", `<details><summary>Acceptance criteria and test plan</summary>`, "", plan, "", `</details>`, "", `## Test steps and evidence`, "", ...lines].join("\n"),
+  [`### Test summary`, "", summary, "", ...planBlock, `## Test steps and evidence`, "", ...lines].join("\n"),
 );
 fs.writeFileSync(path.join(out, "counts.json"), JSON.stringify({ passed, failed, skipped, total: specs.length }));
 console.log(summary);
