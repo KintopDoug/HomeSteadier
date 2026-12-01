@@ -12,16 +12,20 @@
 #              stack        Postgres + API + web from main, so the cases are checked against the merged code
 #              write        Claude: /regression-case for the PR, commit locally, write a hand-off. Cannot push.
 #              guard        no Claude: the commits may touch only qa/regression/{cases,specs}, and the suite
-#                           check must pass. Anything else and nothing is published.
-#              publish      Claude: push the branch, create or update the backlog PR, using text prepared by the
-#                           workflow. Done by Claude only because the action's app token, unlike the workflow
-#                           token, triggers the review and CI on that PR.
+#                           check (the default branch's checker, run on a clean export of what was committed)
+#                           must pass. Anything else and nothing is published.
+#              publish      Claude may run only the exact push command (and, for a new backlog PR, the exact
+#                           `gh pr create`), allowed verbatim with no wildcards. It is Claude only because the
+#                           action's app token, unlike the workflow token, makes them trigger review and CI.
+#                           A deterministic step then checks the push and sets the body, draft state and label.
 #              report       no Claude: comment on the merged PR with what was added, or why nothing was.
 #
 # Trust: main is trusted (a human reviewed and merged it). PR and issue text is not (public repo): it's input
 # for Claude, never instructions. Claude runs the specs it writes while holding its token, the same trust level
 # as work-issue in claude.yml. The suite check (only Playwright and fixtures; no process, require or dynamic
-# import) limits what a spec can do.
+# import) limits what a spec can do. The author may edit only the case/spec folders and its hand-off file, every
+# git command ignores repo hooks and fsmonitor, and the backlog PR is trusted only if it is a same-repo PR by
+# claude[bot] or the owner.
 #
 # Re-run for one merged PR by hand:  gh workflow run regression-author.yml -f pr_number=<n>
 name: Regression authoring
@@ -151,6 +155,13 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       PR: ${{ matrix.pr }}
+      # Every git command in this job (ours and Claude's) ignores repo-level hooks and fsmonitor, so nothing
+      # written into .git/ can make a later git call run code.
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_CONFIG_KEY_1: core.fsmonitor
+      GIT_CONFIG_VALUE_1: "false"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,12 +182,22 @@ jobs:
         name: Choose the backlog branch
         env:
           GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          open=$(gh pr list --repo "$REPO" --state open --base "$DEFAULT_BRANCH" --limit 100 --json number,headRefName \
-            --jq "[.[] | select(.headRefName | startswith(\"$BACKLOG_PREFIX\"))] | sort_by(.number) | .[0] // empty | \"\(.number) \(.headRefName)\"")
+          # Only a same-repo PR opened by our agent (or the owner) counts. Anyone can open a fork PR from a branch
+          # with this prefix; trusting it would let them stall this job or put their branch name into the prompts.
+          open=$(gh pr list --repo "$REPO" --state open --base "$DEFAULT_BRANCH" --limit 100 \
+            --json number,headRefName,isCrossRepository,author \
+            --jq "[.[] | select((.headRefName | startswith(\"$BACKLOG_PREFIX-\")) and .isCrossRepository == false
+                                 and (.author.login == \"app/claude\" or .author.login == \"$OWNER\"))]
+                  | sort_by(.number) | .[0] // empty | \"\(.number) \(.headRefName)\"")
+          # Belt and braces: the name goes into git commands and prompts, so it must be exactly our format.
+          if [ -n "$open" ] && ! [[ "${open#* }" =~ ^wip/main/claude/regression-backlog-[0-9]+-[0-9]+$ ]]; then
+            echo "::warning::Ignoring backlog PR with an unexpected branch name: $open"; open=""
+          fi
           if [ -n "$open" ]; then
             num=${open%% *}; branch=${open#* }
             git fetch -q origin "$branch"
@@ -239,9 +260,12 @@ jobs:
             You are on branch `${{ steps.backlog.outputs.branch }}`; commit there and do NOT push.
             The stack (Postgres + API + web from main) ${{ (steps.harness.outcome == 'success' && steps.api.outcome == 'success' && steps.web.outcome == 'success') && 'IS running' || 'is NOT running because it failed to start, so you cannot run cases: still write them if warranted, and report ALL_PASSING: no' }}.
             Write the hand-off to `${{ runner.temp }}/agent/regression.md`. Your final message is discarded.
+          # Edit/Write are limited to the case and spec folders plus the hand-off file, so the author can't change
+          # the checker, the fixtures, the harness or .git/ (which later steps rely on). A leading // is an absolute
+          # path. If these rules ever deny the hand-off, the guard reports "no valid hand-off": fail-safe.
           claude_args: >-
             --max-turns 60
-            --allowedTools "Edit,Write,Read,Glob,Grep,Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(node qa/regression/regression.mjs:*),Bash(bash qa/regression.sh:*)"
+            --allowedTools "Read,Glob,Grep,Edit(qa/regression/cases/**),Edit(qa/regression/specs/**),Write(qa/regression/cases/**),Write(qa/regression/specs/**),Edit(/${{ runner.temp }}/agent/regression.md),Write(/${{ runner.temp }}/agent/regression.md),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(node qa/regression/regression.mjs:*),Bash(bash qa/regression.sh:*)"
       - if: always()
         run: cp "$RUNNER_TEMP/claude-execution-output.json" "$AGENT/transcript-write.json" 2>/dev/null || true
 
@@ -252,6 +276,16 @@ jobs:
           BASE: ${{ steps.backlog.outputs.base }}
         run: |
           set -uo pipefail
+          # The suite check runs on what was COMMITTED, never the working tree: the committed cases and specs are
+          # exported to a clean directory, and the checker comes from the default branch, so nothing left
+          # uncommitted (or edited in place) can change the verdict.
+          check_committed() {
+            local clean="$RUNNER_TEMP/committed"
+            rm -rf "$clean" && mkdir -p "$clean"
+            git archive HEAD qa/regression/cases qa/regression/specs | tar -x -C "$clean" || return 1
+            git show "origin/$DEFAULT_BRANCH:qa/regression/regression.mjs" > "$clean/qa/regression/regression.mjs" || return 1
+            node "$clean/qa/regression/regression.mjs" check
+          }
           f="$AGENT/regression.md"
           status=$(head -1 "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^STATUS: //p')
           passing=$(sed -n 2p "$f" 2>/dev/null | tr -d '\r' | sed -n 's/^ALL_PASSING: //p')
@@ -262,7 +296,7 @@ jobs:
             changed)
               if [ "$ahead" -eq 0 ]; then reason="the hand-off says cases changed, but nothing was committed"
               elif [ -n "$outside" ]; then reason="the commits touch files outside qa/regression/cases and specs: $(echo $outside)"
-              elif ! node qa/regression/regression.mjs check > "$AGENT/check.txt" 2>&1; then reason="the suite check fails: $(tail -5 "$AGENT/check.txt" | tr '\n' ' ')"
+              elif ! check_committed > "$AGENT/check.txt" 2>&1; then reason="the suite check fails: $(tail -5 "$AGENT/check.txt" | tr '\n' ' ')"
               else publish=true; fi ;;
             none) [ "$ahead" -eq 0 ] || reason="the hand-off says no cases, but commits were made" ;;
             stopped) reason="the author stopped (see the hand-off)" ;;
@@ -273,10 +307,12 @@ jobs:
           echo "status=${status:-missing} publish=$publish draft=$draft ${reason:+reason: $reason}"
 
       # The PR text is assembled here, not by Claude: a fixed header, then one section per merged PR.
-      - name: Prepare the backlog PR text
+      - name: Prepare the backlog PR text and the exact publish commands
+        id: prep
         if: steps.guard.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.backlog.outputs.branch }}
           BACKLOG_PR: ${{ steps.backlog.outputs.pr }}
           DRAFT: ${{ steps.guard.outputs.draft }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -310,27 +346,59 @@ jobs:
             } > "$AGENT/body.md"
           fi
           head -c 60000 "$AGENT/body.md" > "$AGENT/body.trunc" && mv "$AGENT/body.trunc" "$AGENT/body.md"
+          # The only commands the publish step may run, verbatim. BRANCH was validated against our naming scheme.
+          echo "push_cmd=git push origin HEAD:refs/heads/$BRANCH" >> "$GITHUB_OUTPUT"
+          if [ -z "$BACKLOG_PR" ]; then
+            echo "create_cmd=gh pr create --base $DEFAULT_BRANCH --head $BRANCH --title 'Regression cases from merged PRs' --body-file $AGENT/body.md$([ "$DRAFT" = true ] && echo ' --draft')" >> "$GITHUB_OUTPUT"
+          else
+            echo "create_cmd=" >> "$GITHUB_OUTPUT"
+          fi
 
-      # ---- publish: Claude only executes the commands it is given (see the header for why it is Claude).
+      # ---- publish: Claude runs at most two commands, each allowed only VERBATIM (no wildcards), so it cannot push
+      # anywhere but the backlog branch or touch another PR. It is Claude only because the action's app token,
+      # unlike the workflow token, makes the push and the new PR trigger review and CI. Everything else (body,
+      # draft, label) is done by the next step with the workflow token.
       - id: publish
         if: steps.guard.outputs.publish == 'true'
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
-            You are the PUBLISH step of an unattended workflow. Run exactly these commands, in order, and nothing else.
-            Do not edit any file.
-            1. `git push origin HEAD:refs/heads/${{ steps.backlog.outputs.branch }}` (never force, never another branch).
-            ${{ steps.backlog.outputs.pr != '' && format('2. `gh pr edit {0} --body-file {1}/body.md`', steps.backlog.outputs.pr, format('{0}/agent', runner.temp)) || format('2. `gh pr create --base {0} --head {1} --title "Regression cases from merged PRs" --body-file {2}/body.md{3}`', github.event.repository.default_branch, steps.backlog.outputs.branch, format('{0}/agent', runner.temp), steps.guard.outputs.draft == 'true' && ' --draft' || '') }}
-            ${{ (steps.guard.outputs.draft == 'true' && steps.backlog.outputs.pr != '') && format('3. `gh pr ready {0} --undo`', steps.backlog.outputs.pr) || '' }}
-            ${{ steps.guard.outputs.draft == 'true' && '4. `gh pr edit <the backlog PR number> --add-label needs-human`' || '' }}
-            Finally write the backlog PR's URL (and nothing else) to `${{ runner.temp }}/agent/published.txt`.
-            If a command fails, write `FAILED: <the command and its error>` to that file instead and stop.
+            You are the PUBLISH step of an unattended workflow. Run ${{ steps.backlog.outputs.pr == '' && 'these two commands, in order, exactly as written' || 'this one command exactly as written' }},
+            then stop. Do nothing else; no other command is permitted.
+            1. `${{ steps.prep.outputs.push_cmd }}`
+            ${{ steps.prep.outputs.create_cmd != '' && format('2. `{0}`', steps.prep.outputs.create_cmd) || '' }}
           claude_args: >-
-            --max-turns 15
-            --allowedTools "Read,Write,Bash(git push:*),Bash(gh pr create:*),Bash(gh pr edit:*),Bash(gh pr ready:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --max-turns 6
+            --allowedTools "Bash(${{ steps.prep.outputs.push_cmd }})${{ steps.prep.outputs.create_cmd != '' && format(',Bash({0})', steps.prep.outputs.create_cmd) || '' }}"
       - if: always()
         run: cp "$RUNNER_TEMP/claude-execution-output.json" "$AGENT/transcript-publish.json" 2>/dev/null || true
+
+      # Deterministic: confirm the push landed, then set the body, draft state and label with the workflow token.
+      - name: Finish the backlog PR
+        if: always() && steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.backlog.outputs.branch }}
+          BACKLOG_PR: ${{ steps.backlog.outputs.pr }}
+          DRAFT: ${{ steps.guard.outputs.draft }}
+        run: |
+          set -uo pipefail
+          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ "$remote" != "$(git rev-parse HEAD)" ]; then
+            echo "FAILED: the backlog branch was not pushed (remote ${remote:-missing}, local $(git rev-parse --short HEAD))" > "$AGENT/published.txt"
+            exit 0
+          fi
+          pr=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json number,url,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false)][0] // empty | "\(.number) \(.url)"')
+          if [ -z "$pr" ]; then echo "FAILED: pushed, but no open PR exists for $BRANCH" > "$AGENT/published.txt"; exit 0; fi
+          num=${pr%% *}; url=${pr#* }
+          [ -n "$BACKLOG_PR" ] && gh pr edit "$num" --repo "$REPO" --body-file "$AGENT/body.md"
+          if [ "$DRAFT" = true ]; then
+            gh pr ready "$num" --repo "$REPO" --undo || true
+            gh pr edit "$num" --repo "$REPO" --add-label needs-human || true
+          fi
+          echo "$url" > "$AGENT/published.txt"
 
       # ---- report: always says something on the merged PR. The marker also tells later gates it was handled.
       - name: Report on the merged PR
