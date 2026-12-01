@@ -59,12 +59,11 @@ public interface ISignUpInvitationService
 /// </summary>
 internal class FarmInvitationService : IFarmInvitationService, ISignUpInvitationService
 {
-    private const string AdminRoleName = "Admin";
-
     private readonly UserManager<User> _userManager;
     private readonly IFarmRepository _farmRepository;
     private readonly IFarmRoleTypeRepository _farmRoleTypeRepository;
     private readonly IUserFarmRepository _userFarmRepository;
+    private readonly IFarmAuthorizationService _farmAuthorization;
     private readonly IFarmInvitationTokenService _invitationTokenService;
     private readonly IEmailSender _emailSender;
     private readonly FrontendUrls _frontendUrls;
@@ -76,6 +75,7 @@ internal class FarmInvitationService : IFarmInvitationService, ISignUpInvitation
         IFarmRepository farmRepository,
         IFarmRoleTypeRepository farmRoleTypeRepository,
         IUserFarmRepository userFarmRepository,
+        IFarmAuthorizationService farmAuthorization,
         IFarmInvitationTokenService invitationTokenService,
         IEmailSender emailSender,
         FrontendUrls frontendUrls,
@@ -86,6 +86,7 @@ internal class FarmInvitationService : IFarmInvitationService, ISignUpInvitation
         _farmRepository = farmRepository;
         _farmRoleTypeRepository = farmRoleTypeRepository;
         _userFarmRepository = userFarmRepository;
+        _farmAuthorization = farmAuthorization;
         _invitationTokenService = invitationTokenService;
         _emailSender = emailSender;
         _frontendUrls = frontendUrls;
@@ -95,8 +96,8 @@ internal class FarmInvitationService : IFarmInvitationService, ISignUpInvitation
 
     public async Task<CreateFarmInvitationStatus> CreateAsync(int invitedByUserId, CreateFarmInvitationRequest request)
     {
-        var inviterMembership = await _userFarmRepository.GetByUserAndFarmAsync(invitedByUserId, request.FarmId);
-        if (inviterMembership is null || inviterMembership.FarmRoleType.Name != AdminRoleName)
+        // The farm id is in the body, so an action filter can't see it: check here, with the shared rule.
+        if (!await _farmAuthorization.IsAdminAsync(invitedByUserId, request.FarmId))
         {
             return CreateFarmInvitationStatus.NotFarmAdmin;
         }

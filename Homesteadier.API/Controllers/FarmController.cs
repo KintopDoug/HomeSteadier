@@ -1,3 +1,4 @@
+using Homesteadier.API.Auth;
 using HomeSteadier.Models.Request.Farm;
 using HomeSteadier.Models.Response.Farm;
 using Homesteadier.Services.Farms;
@@ -52,6 +53,7 @@ public class FarmController : ControllerBase
         };
     }
 
+    [RequireFarmAdmin]
     [HttpPut("{farmId:int}")]
     public async Task<ActionResult<FarmResponse>> Update(int farmId, UpdateFarmRequest request)
     {
@@ -69,6 +71,7 @@ public class FarmController : ControllerBase
         };
     }
 
+    [RequireFarmAdmin]
     [HttpGet("{farmId:int}/members")]
     public async Task<ActionResult<List<FarmMemberResponse>>> GetMembers(int farmId)
     {
@@ -78,14 +81,11 @@ public class FarmController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _farmService.GetMembersAsync(userId.Value, farmId);
-        return result.Status switch
-        {
-            FarmMemberStatus.Success => Ok(result.Value.Select(FarmMemberResponse.FromEntity).ToList()),
-            _ => Forbid(),
-        };
+        var members = await _farmService.GetMembersAsync(farmId);
+        return Ok(members.Select(FarmMemberResponse.FromEntity).ToList());
     }
 
+    [RequireFarmAdmin]
     [HttpPut("{farmId:int}/members/{memberUserId:int}")]
     public async Task<IActionResult> UpdateMemberRole(
         int farmId, int memberUserId, UpdateFarmMemberRoleRequest request)
@@ -97,10 +97,11 @@ public class FarmController : ControllerBase
         }
 
         var status = await _farmService.UpdateMemberRoleAsync(
-            userId.Value, farmId, memberUserId, request.FarmRoleTypeId);
+            farmId, memberUserId, request.FarmRoleTypeId);
         return MapMemberStatus(status);
     }
 
+    [RequireFarmAdmin]
     [HttpDelete("{farmId:int}/members/{memberUserId:int}")]
     public async Task<IActionResult> RemoveMember(int farmId, int memberUserId)
     {
@@ -110,14 +111,13 @@ public class FarmController : ControllerBase
             return Unauthorized();
         }
 
-        var status = await _farmService.RemoveMemberAsync(userId.Value, farmId, memberUserId);
+        var status = await _farmService.RemoveMemberAsync(farmId, memberUserId);
         return MapMemberStatus(status);
     }
 
     private IActionResult MapMemberStatus(FarmMemberStatus status) => status switch
     {
         FarmMemberStatus.Success => NoContent(),
-        FarmMemberStatus.NotFarmAdmin => Forbid(),
         FarmMemberStatus.MemberNotFound => NotFound(new { message = "Member not found." }),
         FarmMemberStatus.InvalidRole => BadRequest(new { message = "Invalid role." }),
         FarmMemberStatus.LastAdmin =>

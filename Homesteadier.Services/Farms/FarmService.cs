@@ -13,17 +13,17 @@ public interface IFarmService
     /// <summary>Creates a farm and makes the creator its admin. Returns the new membership.</summary>
     Task<FarmResult<CreateFarmStatus, UserFarm>> CreateAsync(int userId, CreateFarmRequest request);
 
-    /// <summary>Replaces a farm's details. Admin only. Returns the caller's membership with the updated farm.</summary>
+    /// <summary>Replaces a farm's details. The caller must already be authorized as the farm's admin. Returns the caller's membership with the updated farm.</summary>
     Task<FarmResult<UpdateFarmStatus, UserFarm>> UpdateAsync(int callerId, int farmId, UpdateFarmRequest request);
 
-    /// <summary>Lists a farm's members. Admin only.</summary>
-    Task<FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>> GetMembersAsync(int callerId, int farmId);
+    /// <summary>Lists a farm's members. The caller must already be authorized as the farm's admin.</summary>
+    Task<IReadOnlyList<UserFarm>> GetMembersAsync(int farmId);
 
-    /// <summary>Changes a member's role. Admin only; a farm's last admin can't be demoted.</summary>
-    Task<FarmMemberStatus> UpdateMemberRoleAsync(int callerId, int farmId, int memberUserId, int farmRoleTypeId);
+    /// <summary>Changes a member's role. The caller must already be authorized as the farm's admin; a farm's last admin can't be demoted.</summary>
+    Task<FarmMemberStatus> UpdateMemberRoleAsync(int farmId, int memberUserId, int farmRoleTypeId);
 
-    /// <summary>Removes a member. Admin only; a farm's last admin can't be removed.</summary>
-    Task<FarmMemberStatus> RemoveMemberAsync(int callerId, int farmId, int memberUserId);
+    /// <summary>Removes a member. The caller must already be authorized as the farm's admin; a farm's last admin can't be removed.</summary>
+    Task<FarmMemberStatus> RemoveMemberAsync(int farmId, int memberUserId);
 }
 
 /// <summary>
@@ -36,7 +36,7 @@ internal class FarmService : IFarmService
     /// The role the creator is granted. Named "Admin" in farm_role_types — it's the same role an
     /// invitation can confer, not a separate "owner" concept.
     /// </summary>
-    private const string OwnerRoleName = "Admin";
+    private const string OwnerRoleName = FarmRoles.Admin;
 
     private readonly IFarmRepository _farmRepository;
     private readonly IUserFarmRepository _userFarmRepository;
@@ -109,6 +109,8 @@ internal class FarmService : IFarmService
         int callerId, int farmId, UpdateFarmRequest request)
     {
         var membership = await _userFarmRepository.GetByUserAndFarmAsync(callerId, farmId);
+        // The filter has already required an admin; this re-read supplies the response's role and
+        // covers the caller losing the role between the filter and here.
         if (membership is null || membership.FarmRoleType.Name != OwnerRoleName)
         {
             return FarmResult<UpdateFarmStatus, UserFarm>.Failed(UpdateFarmStatus.NotFarmAdmin);
@@ -140,25 +142,12 @@ internal class FarmService : IFarmService
         return FarmResult<UpdateFarmStatus, UserFarm>.Succeeded(UpdateFarmStatus.Success, membership);
     }
 
-    public async Task<FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>> GetMembersAsync(int callerId, int farmId)
-    {
-        if (!await IsAdminAsync(callerId, farmId))
-        {
-            return FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>.Failed(FarmMemberStatus.NotFarmAdmin);
-        }
-
-        var members = await _userFarmRepository.GetByFarmIdAsync(farmId);
-        return FarmResult<FarmMemberStatus, IReadOnlyList<UserFarm>>.Succeeded(FarmMemberStatus.Success, members);
-    }
+    public async Task<IReadOnlyList<UserFarm>> GetMembersAsync(int farmId)
+        => await _userFarmRepository.GetByFarmIdAsync(farmId);
 
     public async Task<FarmMemberStatus> UpdateMemberRoleAsync(
-        int callerId, int farmId, int memberUserId, int farmRoleTypeId)
+        int farmId, int memberUserId, int farmRoleTypeId)
     {
-        if (!await IsAdminAsync(callerId, farmId))
-        {
-            return FarmMemberStatus.NotFarmAdmin;
-        }
-
         var membership = await _userFarmRepository.GetByUserAndFarmAsync(memberUserId, farmId);
         if (membership is null)
         {
@@ -188,13 +177,8 @@ internal class FarmService : IFarmService
         return FarmMemberStatus.Success;
     }
 
-    public async Task<FarmMemberStatus> RemoveMemberAsync(int callerId, int farmId, int memberUserId)
+    public async Task<FarmMemberStatus> RemoveMemberAsync(int farmId, int memberUserId)
     {
-        if (!await IsAdminAsync(callerId, farmId))
-        {
-            return FarmMemberStatus.NotFarmAdmin;
-        }
-
         var membership = await _userFarmRepository.GetByUserAndFarmAsync(memberUserId, farmId);
         if (membership is null)
         {
@@ -209,12 +193,6 @@ internal class FarmService : IFarmService
         await _userFarmRepository.DeleteAsync(membership);
         await _userFarmRepository.SaveChangesAsync();
         return FarmMemberStatus.Success;
-    }
-
-    private async Task<bool> IsAdminAsync(int userId, int farmId)
-    {
-        var membership = await _userFarmRepository.GetByUserAndFarmAsync(userId, farmId);
-        return membership is not null && membership.FarmRoleType.Name == OwnerRoleName;
     }
 
     private async Task<bool> IsLastAdminAsync(int farmId, int adminRoleTypeId)
