@@ -41,8 +41,9 @@ env:
 
 jobs:
   # Lifecycle label (#98): QA REVIEWING on the PR's linked issue (or the PR, if it links none). Added on every
-  # run, called or manual: a run that cancelled an older one (cancel-in-progress above) puts back a label the
-  # older run's cleanup may have just removed. Removed by `qa-label-done` on manual runs only; when called,
+  # run, called or manual, so a run that cancelled an older one (cancel-in-progress above) usually puts back a
+  # label the older run's cleanup removed. The two are not strictly ordered: if the older cleanup lands last, the
+  # label is missing (never stuck) until this run ends. Removed by `qa-label-done` on manual runs only; when called,
   # claude.yml's own `qa-label-done` removes it after review and QA. No Claude in these jobs.
   qa-label:
     runs-on: ubuntu-latest
@@ -55,11 +56,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
+          # Best effort and never fails: a label hiccup must not fail QA, and the cleanup job must still run.
           gh label create "QA REVIEWING" --color fbca04 --description "Status: the PR for this is in automated review and QA" 2>/dev/null || true
-          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
-          gh api -X POST "repos/$GH_REPO/issues/${issue:-$PR}/labels" -f "labels[]=QA REVIEWING" --silent
-          echo "QA REVIEWING added to #${issue:-$PR}"
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty') || issue=""
+          if gh api -X POST "repos/$GH_REPO/issues/${issue:-$PR}/labels" -f "labels[]=QA REVIEWING" --silent; then
+            echo "QA REVIEWING added to #${issue:-$PR}"
+          else
+            echo "::warning::could not add QA REVIEWING to #${issue:-$PR}"
+          fi
 
   plan:
     runs-on: ubuntu-latest

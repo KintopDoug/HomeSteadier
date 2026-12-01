@@ -366,11 +366,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          set -euo pipefail
+          # Best effort and never fails, so the cleanup job always runs (deleting an absent label is harmless).
           gh label create "QA REVIEWING" --color fbca04 --description "Status: the PR for this is in automated review and QA" 2>/dev/null || true
-          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
-          gh api -X POST "repos/$GH_REPO/issues/${issue:-$PR}/labels" -f "labels[]=QA REVIEWING" --silent
-          echo "QA REVIEWING added to #${issue:-$PR}"
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty') || issue=""
+          if gh api -X POST "repos/$GH_REPO/issues/${issue:-$PR}/labels" -f "labels[]=QA REVIEWING" --silent; then
+            echo "QA REVIEWING added to #${issue:-$PR}"
+          else
+            echo "::warning::could not add QA REVIEWING to #${issue:-$PR}"
+          fi
 
   # How many automatic fix attempts this issue has used since the last budget reset (the owner's
   # `claude-address-review` label, see claude-fix.yml), counted from marker comments that only
@@ -423,8 +426,8 @@ jobs:
       pr_number: ${{ github.event.pull_request.number }}
     secrets: inherit
 
-  # Clears QA REVIEWING once this round's review and QA (if QA ran) have both finished, however they ended. Only
-  # removes a label this run added. If a manual QA run (`gh workflow run qa.yml`) for this PR is queued or running,
+  # Clears QA REVIEWING once this round's review and QA (if QA ran) have both finished, however they ended. Runs
+  # whenever this run's `qa-label` job ran (so not for drafts or forks). If a manual QA run (`gh workflow run qa.yml`) for this PR is queued or running,
   # it superseded this round's QA (qa.yml cancels in progress) and owns the label now, so leave it for that run.
   qa-label-done:
     needs: [qa-label, review, qa]
@@ -444,7 +447,8 @@ jobs:
           set -euo pipefail
           # qa.yml's run-name is "QA for PR #<n>" (it shows only on manual runs, which are the ones listed here).
           manual=$(gh api "repos/$GH_REPO/actions/workflows/qa.yml/runs?event=workflow_dispatch&per_page=30" \
-            | jq --arg t "QA for PR #$PR" '[.workflow_runs[] | select(.status != "completed" and .display_title == $t)] | length')
+            | jq --arg t "QA for PR #$PR" '[.workflow_runs[] | select(.status != "completed" and .display_title == $t)] | length') \
+            || manual=0 # if the lookup fails, remove the label rather than leave it stuck
           if [ "$manual" -gt 0 ]; then
             echo "A manual QA run for PR #$PR is still going; it clears QA REVIEWING when it ends."
             exit 0
