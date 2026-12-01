@@ -50,9 +50,17 @@ on:
 permissions: {}
 
 # One run at a time, and never cancel a run that is writing cases. GitHub cancels a second *pending* run when a
-# third arrives; the gate's catch-up picks up whatever that skipped.
+# third arrives; the gate's catch-up picks up whatever that skipped. A run the gate will skip (a workflow_run for
+# a trigger that failed, or not for a push to the default branch) gets a group of its own, so it can never
+# displace a real run that is pending. Keep this condition in step with the gate's `if`.
 concurrency:
-  group: regression-author
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || (
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
+        && 'regression-author' || format('regression-author-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
