@@ -31,3 +31,24 @@ body {
   max-width: 320px;
   gap: 1rem;
 }
+
+/* Login page only: vibrant background across the content area. */
+.content-main:has(.login-page) {
+  background: linear-gradient(135deg, #ff3cac 0%, #784ba0 50%, #2b86c5 100%);
+}
+
+.login-page .login-form {
+  background: #fff;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.login-page > p {
+  color: #fff;
+}
+
+.login-page > p a {
+  color: #fff;
+  font-weight: 600;
+}
