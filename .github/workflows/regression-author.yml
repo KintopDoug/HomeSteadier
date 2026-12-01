@@ -163,10 +163,13 @@ jobs:
       GIT_CONFIG_KEY_1: core.fsmonitor
       GIT_CONFIG_VALUE_1: "false"
     steps:
+      # No persisted workflow token: Claude-written specs run in this job, and a public repo needs no credentials
+      # to fetch. Pushing happens only in the publish step, with the action's own app token.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.x
@@ -192,7 +195,7 @@ jobs:
           open=$(gh pr list --repo "$REPO" --state open --base "$DEFAULT_BRANCH" --limit 100 \
             --json number,headRefName,isCrossRepository,author \
             --jq "[.[] | select((.headRefName | startswith(\"$BACKLOG_PREFIX-\")) and .isCrossRepository == false
-                                 and (.author.login == \"app/claude\" or .author.login == \"$OWNER\"))]
+                                 and (.author.login | IN(\"app/claude\", \"claude\", \"claude[bot]\", \"$OWNER\")))]
                   | sort_by(.number) | .[0] // empty | \"\(.number) \(.headRefName)\"")
           # Belt and braces: the name goes into git commands and prompts, so it must be exactly our format.
           if [ -n "$open" ] && ! [[ "${open#* }" =~ ^wip/main/claude/regression-backlog-[0-9]+-[0-9]+$ ]]; then
@@ -329,6 +332,8 @@ jobs:
               echo
             fi
           } > "$AGENT/section.md"
+          # The title and hand-off derive from untrusted PR text: defuse @mentions before they reach a PR body.
+          sed -i 's/@/@\xe2\x80\x8b/g' "$AGENT/section.md"
           if [ -n "$BACKLOG_PR" ]; then
             gh pr view "$BACKLOG_PR" --repo "$REPO" --json body --jq .body > "$AGENT/body.md"
             { echo; cat "$AGENT/section.md"; } >> "$AGENT/body.md"
