@@ -88,9 +88,9 @@ export class FarmMembersViewModel {
     try {
       await loadFarms();
     } catch {
-      // The change itself succeeded; a stale session is corrected on the next load.
+      this.errorMessage = "The change was saved, but your farms could not be refreshed. Reload the page.";
     }
-    if (session.activeFarm?.id === this.farmId && session.activeFarm?.roleName === "Admin") {
+    if (String(session.activeFarm?.id) === String(this.farmId) && session.activeFarm?.roleName === "Admin") {
       await this.initialize();
     }
   }
