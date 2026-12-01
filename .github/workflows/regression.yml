@@ -13,7 +13,8 @@
 #   run      NO secrets             per shard: boot Postgres + API + web from that commit, run its cases
 #   publish  contents:write only    render the report (renderer from the default branch), push screenshots to
 #                                   the qa-evidence branch, write the run summary. No Claude, runs no app code.
-#   triage   Claude, read-only      optional (triage=true) and only when something failed: classify each failure
+#   triage   Claude, read-only      optional (triage=true) and only when something failed: classify each failure.
+#                                   Runs in a default-branch checkout; the ref's cases/specs come in as data only.
 #   result   no permissions         turns the run red if any case failed or a shard produced no results
 #
 # The cases, specs and harness are taken from the commit under test (unlike qa.yml, which distrusts PR code):
@@ -287,19 +288,34 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The workspace Claude runs in is the DEFAULT branch, so the ref under test can't supply anything Claude
+      # loads as configuration (.claude/settings.json hooks, .mcp.json, skills, agents, CLAUDE.md) while the
+      # token is present. Overlaying trusted files onto a checkout of the ref wouldn't be enough: ref-only files
+      # would survive the overlay.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      # The triage brief comes from the default branch, so the ref under test cannot rewrite how it is judged.
-      - name: Use trusted skills from the default branch
+      # From the ref under test, take only the case and spec files themselves, as data, into under-test/. The
+      # strict path pattern drops everything else (CLAUDE.md, dotfiles, nested config), and nothing is executed.
+      - name: Extract the cases and specs under test
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO: ${{ github.repository }}
+          SHA: ${{ needs.resolve.outputs.sha }}
         run: |
-          git fetch --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$DEFAULT_BRANCH"
-          git checkout FETCH_HEAD -- .claude CLAUDE.md
+          git fetch -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$SHA"
+          raw="$RUNNER_TEMP/ref-raw"
+          mkdir -p "$raw" under-test
+          git archive FETCH_HEAD qa/regression/cases qa/regression/specs | tar -x -C "$raw"
+          find "$raw/qa/regression" -type f | while IFS= read -r f; do
+            rel="${f#"$raw"/qa/regression/}"
+            if [[ "$rel" =~ ^(cases/[a-z0-9-]+/[A-Z][A-Z0-9]*-[0-9]{3}\.md|specs/[a-z0-9-]+/[A-Z][A-Z0-9]*-[0-9]{3}\.spec\.ts)$ ]]; then
+              mkdir -p "under-test/$(dirname "$rel")"
+              cp "$f" "under-test/$rel"
+            fi
+          done
+          find under-test -type f | sort
       - uses: actions/download-artifact@v4
         with:
           name: regression-published

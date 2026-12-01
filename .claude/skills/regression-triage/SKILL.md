@@ -14,8 +14,9 @@ Inputs in the working directory:
 - `published/summary.md`: the selected cases and the totals
 - `published/shard-*/report.md`: the generated results per shard (steps, failure messages, evidence links)
 - `published/shard-*/evidence/*.png`: screenshots. Open the ones belonging to each failed case with Read.
-- `qa/regression/cases/<area>/<ID>.md` and `qa/regression/specs/<area>/<ID>.spec.ts`: what each case says
-  and what ran
+- `under-test/cases/<area>/<ID>.md` and `under-test/specs/<area>/<ID>.spec.ts`: what each case says and what
+  ran, taken from the commit under test. The rest of the working directory is the default branch, so
+  `qa/regression/` there may differ from what ran. Use `under-test/`.
 
 Write **one** file, `triage.md`, and nothing else. Keep it to about 40 lines of markdown:
 
