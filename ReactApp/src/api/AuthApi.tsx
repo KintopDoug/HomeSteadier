@@ -10,35 +10,35 @@ import type { UserResponse } from "../models/response/UserResponse";
 
 class AuthApiClient {
   async changePasswordAsync(request: ChangePasswordRequest): Promise<AuthResponse> {
-    const response = await httpClient.post<AuthResponse>("/api/Auth/changePassword", request);
+    const response = await httpClient.post<AuthResponse>("/api/Auth/ChangePassword", request);
     return response.data;
   }
 
   async forgotPasswordAsync(request: ForgotPasswordRequest): Promise<void> {
-    await httpClient.post("/api/Auth/forgotPassword", request);
+    await httpClient.post("/api/Auth/ForgotPassword", request);
   }
 
   async loginAsync(request: LoginRequest): Promise<AuthResponse> {
-    const response = await httpClient.post<AuthResponse>("/api/Auth/login", request);
+    const response = await httpClient.post<AuthResponse>("/api/Auth/Login", request);
     return response.data;
   }
 
   async logoutAsync(): Promise<void> {
-    await httpClient.post("/api/Auth/logout", undefined);
+    await httpClient.post("/api/Auth/Logout", undefined);
   }
 
   async meAsync(): Promise<UserResponse> {
-    const response = await httpClient.get<UserResponse>("/api/Auth/me");
+    const response = await httpClient.get<UserResponse>("/api/Auth/Me");
     return response.data;
   }
 
   async refreshAsync(): Promise<AuthResponse> {
-    const response = await httpClient.post<AuthResponse>("/api/Auth/refresh", undefined);
+    const response = await httpClient.post<AuthResponse>("/api/Auth/Refresh", undefined);
     return response.data;
   }
 
   async resetPasswordAsync(request: ResetPasswordRequest): Promise<AuthResponse> {
-    const response = await httpClient.post<AuthResponse>("/api/Auth/resetPassword", request);
+    const response = await httpClient.post<AuthResponse>("/api/Auth/ResetPassword", request);
     return response.data;
   }
 
