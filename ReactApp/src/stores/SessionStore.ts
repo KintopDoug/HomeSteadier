@@ -65,6 +65,11 @@ class Session {
     }
   }
 
+  clearActiveFarm() {
+    this.activeFarm = null;
+    localStorage.removeItem(ACTIVE_FARM_ID_STORAGE_KEY);
+  }
+
   getRememberedFarmId(): string | null {
     return localStorage.getItem(ACTIVE_FARM_ID_STORAGE_KEY);
   }

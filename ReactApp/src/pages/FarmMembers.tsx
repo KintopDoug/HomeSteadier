@@ -1,6 +1,11 @@
 import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import Alert from "@mui/material/Alert";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
+import DialogTitle from "@mui/material/DialogTitle";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
@@ -72,7 +77,7 @@ export const FarmMembers = observer(() => {
                   </Select>
                 </TableCell>
                 <TableCell align="right">
-                  <Button color="error" size="small" onClick={() => viewModel.remove(member)}>
+                  <Button color="error" size="small" onClick={() => viewModel.requestRemove(member)}>
                     Remove
                   </Button>
                 </TableCell>
@@ -80,6 +85,20 @@ export const FarmMembers = observer(() => {
             ))}
           </TableBody>
         </Table>
+        <Dialog open={viewModel.memberPendingRemoval !== null} onClose={viewModel.cancelRemove}>
+          <DialogTitle>Remove member?</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {`Remove ${viewModel.memberPendingRemoval?.firstName ?? ""} ${viewModel.memberPendingRemoval?.lastName ?? ""} (${viewModel.memberPendingRemoval?.email ?? ""}) from ${session.activeFarm.name}?`}
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={viewModel.cancelRemove}>Cancel</Button>
+            <Button color="error" onClick={viewModel.confirmRemove}>
+              Remove
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Stack>
     </div>
   );
