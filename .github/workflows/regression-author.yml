@@ -196,7 +196,7 @@ jobs:
           open=$(gh pr list --repo "$REPO" --state open --base "$DEFAULT_BRANCH" --limit 100 \
             --json number,headRefName,isCrossRepository,author \
             --jq "[.[] | select((.headRefName | startswith(\"$BACKLOG_PREFIX-\")) and .isCrossRepository == false
-                                 and (.author.login | IN(\"app/claude\", \"claude\", \"claude[bot]\", \"$OWNER\")))]
+                                 and (.author.login | IN(\"app/claude\", \"claude\", \"claude[bot]\", \"app/github-actions\", \"github-actions[bot]\", \"$OWNER\")))]
                   | sort_by(.number) | .[0] // empty | \"\(.number) \(.headRefName)\"")
           # Belt and braces: the name goes into git commands and prompts, so it must be exactly our format.
           if [ -n "$open" ] && ! [[ "${open#* }" =~ ^wip/main/claude/regression-backlog-[0-9]+-[0-9]+$ ]]; then
@@ -381,7 +381,8 @@ jobs:
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no transplanted commit"; exit 1; }
           echo "push_cmd=git push origin $COMMIT:refs/heads/$BRANCH" >> "$GITHUB_OUTPUT"
           if [ -z "$BACKLOG_PR" ]; then
-            echo "create_cmd=gh pr create --base $DEFAULT_BRANCH --head $BRANCH --title 'Regression cases from merged PRs' --body-file $AGENT/body.md$([ "$DRAFT" = true ] && echo ' --draft')" >> "$GITHUB_OUTPUT"
+            # One-word title on purpose: no quoting for Claude to get wrong. The Finish step sets the real title.
+            echo "create_cmd=gh pr create --base $DEFAULT_BRANCH --head $BRANCH --title Regression-cases --body-file $AGENT/body.md$([ "$DRAFT" = true ] && echo ' --draft')" >> "$GITHUB_OUTPUT"
           else
             echo "create_cmd=" >> "$GITHUB_OUTPUT"
           fi
@@ -424,14 +425,27 @@ jobs:
           fi
           pr=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json number,url,isCrossRepository \
             --jq '[.[] | select(.isCrossRepository == false)][0] // empty | "\(.number) \(.url)"')
+          note=""
+          if [ -z "$pr" ]; then
+            # The push landed but no PR was opened (e.g. Claude's `gh pr create` failed). Open it with the workflow
+            # token so the cases aren't stranded on a branch nobody sees. Such a PR doesn't trigger the automatic
+            # review; the next push to it (the next run) or a human does.
+            if gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$BRANCH" --title "Regression cases from merged PRs" \
+                 --body-file "$AGENT/body.md" $([ "$DRAFT" = true ] && echo --draft); then
+              note="opened by the workflow because Claude's PR creation failed; the automatic review starts on the next push"
+              pr=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json number,url,isCrossRepository \
+                --jq '[.[] | select(.isCrossRepository == false)][0] // empty | "\(.number) \(.url)"')
+            fi
+          fi
           if [ -z "$pr" ]; then echo "FAILED: pushed, but no open PR exists for $BRANCH" > "$AGENT/published.txt"; exit 0; fi
           num=${pr%% *}; url=${pr#* }
+          [ -z "$BACKLOG_PR" ] && gh pr edit "$num" --repo "$REPO" --title "Regression cases from merged PRs"
           [ -n "$BACKLOG_PR" ] && gh pr edit "$num" --repo "$REPO" --body-file "$AGENT/body.md"
           if [ "$DRAFT" = true ]; then
             gh pr ready "$num" --repo "$REPO" --undo || true
             gh pr edit "$num" --repo "$REPO" --add-label needs-human || true
           fi
-          echo "$url" > "$AGENT/published.txt"
+          { echo "$url"; [ -n "$note" ] && echo "$note"; } > "$AGENT/published.txt"
 
       # ---- report: always says something on the merged PR. The marker also tells later gates it was handled.
       - name: Report on the merged PR
@@ -446,6 +460,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           published=$(cat "$AGENT/published.txt" 2>/dev/null | tr -d '\r' | head -1)
+          pubnote=$(sed -n 2p "$AGENT/published.txt" 2>/dev/null | tr -d '\r')
           {
             echo "$MARKER"
             echo "## Regression cases"
@@ -453,7 +468,7 @@ jobs:
             if [ "$CONFLICT" = true ]; then
               echo "⚠️ Not written: the cases on the open regression backlog PR no longer apply on top of \`$DEFAULT_BRANCH\`. Update that PR, then re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
             elif [ "$PUBLISH" = true ] && [[ "$published" == http* ]]; then
-              echo "Added to the regression backlog: $published$([ "$DRAFT" = true ] && echo " (⚠️ not every case passed; marked draft + needs-human)")"
+              echo "Added to the regression backlog: $published$([ "$DRAFT" = true ] && echo " (⚠️ not every case passed; marked draft + needs-human)")$([ -n "$pubnote" ] && echo " ($pubnote)")"
               echo
               tail -n +3 "$AGENT/regression.md" | head -c 20000
             elif [ "$PUBLISH" = true ]; then
