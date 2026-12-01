@@ -93,6 +93,26 @@ branch under `regression/`, and videos and traces of failures are attached to th
 Claude reads the evidence for each failure and labels it as a **regression**, **stale instructions** (with a
 suggested edit to the case), **flaky**, or **environment**.
 
+### Cases written automatically after a merge
+
+When a PR that changes UI source (`ReactApp/src/**`, not counting generated files) merges into `main`,
+[`regression-author.yml`](../../.github/workflows/regression-author.yml) runs `/regression-case` for it:
+
+- Claude adds cases for the behaviour the PR shipped, and updates existing cases the change made stale.
+- It runs those cases against the merged code, then commits them to one running **backlog PR** (branch
+  `wip/main/claude/regression-backlog-…`).
+- The merged PR gets a comment saying what was added, or why nothing was.
+- If a case didn't pass, the backlog PR becomes a draft labelled `needs-human`.
+- If a run fails (an outage, a stack or publish failure, cases that no longer apply), the PR is retried
+  once, automatically, with the next UI-facing merge. After that, only a manual re-run retries it.
+
+Nothing is ever pushed to `main`. The cases join the suite only when you merge the backlog PR, and the full
+suite still runs only by hand. To redo one PR:
+
+```bash
+gh workflow run regression-author.yml -f pr_number=<n>
+```
+
 ### Filters
 
 Separate terms with commas or spaces. A case is selected if any term equals its id, area, priority or one of
