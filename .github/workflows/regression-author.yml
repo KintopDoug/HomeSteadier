@@ -8,7 +8,8 @@
 #   gate     no Claude    which merged PRs need cases: this push's PR plus any recent UI PR a skipped run
 #                         missed (GitHub keeps only one pending run per concurrency group and cancels the rest)
 #   author   per PR, one at a time (max-parallel 1, so each starts from the previous one's backlog commits):
-#              prepare      choose/refresh the backlog branch (merge main in; never force-push)
+#              prepare      pick the open backlog PR (or start one) and lay its cases on a local copy of main;
+#                           the backlog branch itself is never merged, rebased or force-pushed
 #              stack        Postgres + API + web from main, so the cases are checked against the merged code
 #              write        Claude: /regression-case for the PR, commit locally, write a hand-off. Cannot push.
 #              guard        no Claude: the commits may touch only qa/regression/{cases,specs}, and the suite
@@ -179,8 +180,8 @@ jobs:
       - name: Prepare hand-off directory
         run: mkdir -p "$RUNNER_TEMP/agent" && echo "AGENT=$RUNNER_TEMP/agent" >> "$GITHUB_ENV"
 
-      # ---- prepare: the open backlog PR's branch, refreshed with main; or a new branch if none is open (a closed
-      # or merged backlog PR is never reused, so cases a human rejected don't come back).
+      # ---- prepare: the open backlog PR, or a new branch if none is open (a closed or merged backlog PR is never
+      # reused, so cases a human rejected don't come back).
       - id: backlog
         name: Choose the backlog branch
         env:
@@ -201,23 +202,34 @@ jobs:
           if [ -n "$open" ] && ! [[ "${open#* }" =~ ^wip/main/claude/regression-backlog-[0-9]+-[0-9]+$ ]]; then
             echo "::warning::Ignoring backlog PR with an unexpected branch name: $open"; open=""
           fi
+          # Claude works on a local branch of main. The backlog branch is never merged with main: a merge could
+          # carry .github/workflows changes that the app token may not push, and would add merge commits. Instead
+          # the backlog's own case/spec changes are laid on top of main here (local only), so Claude sees main
+          # plus everything still awaiting review; the guard later moves only Claude's new commit onto the
+          # backlog branch.
+          git switch -q --no-track -c regression-author-work "origin/$DEFAULT_BRANCH"
           if [ -n "$open" ]; then
             num=${open%% *}; branch=${open#* }
             git fetch -q origin "$branch"
-            git switch -q --no-track -c "$branch" "origin/$branch"
-            if ! git merge -q --no-edit "origin/$DEFAULT_BRANCH"; then
-              git merge --abort
-              echo "::error::Merging $DEFAULT_BRANCH into $branch conflicts; resolve it on #$num by hand."
-              echo "conflict=true" >> "$GITHUB_OUTPUT"
-              exit 1
+            parent=$(git rev-parse "origin/$branch")
+            mb=$(git merge-base "origin/$DEFAULT_BRANCH" "$parent")
+            git diff --binary "$mb" "$parent" -- qa/regression/cases qa/regression/specs > "$AGENT/backlog.patch"
+            if [ -s "$AGENT/backlog.patch" ]; then
+              if ! git apply --index "$AGENT/backlog.patch"; then
+                echo "::error::The cases on backlog PR #$num no longer apply on top of $DEFAULT_BRANCH; resolve it by hand."
+                echo "conflict=true" >> "$GITHUB_OUTPUT"
+                exit 1
+              fi
+              git commit -q -m "Backlog #$num on top of $DEFAULT_BRANCH (local only, never pushed)"
             fi
           else
             num=""; branch="$BACKLOG_PREFIX-$GITHUB_RUN_NUMBER-$PR"
-            git switch -q --no-track -c "$branch" "origin/$DEFAULT_BRANCH"
+            parent=$(git rev-parse "origin/$DEFAULT_BRANCH")
           fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "pr=$num" >> "$GITHUB_OUTPUT"
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "parent=$parent" >> "$GITHUB_OUTPUT"
           echo "backlog branch: $branch ${num:+(PR #$num)}"
 
       # ---- stack: the merged code, so new cases are checked against what actually shipped.
@@ -260,7 +272,7 @@ jobs:
             You are the unattended POST-MERGE regression author for pull request #${{ matrix.pr }}, which has
             been merged into main. Follow `.claude/skills/regression-case/SKILL.md`, section "After a merge
             (unattended)", exactly. Its QA report is in `${{ runner.temp }}/agent/qa-report.md`; read no other PR comments.
-            You are on branch `${{ steps.backlog.outputs.branch }}`; commit there and do NOT push.
+            You are on a local work branch (main plus the cases still awaiting review); commit there and do NOT push.
             The stack (Postgres + API + web from main) ${{ (steps.harness.outcome == 'success' && steps.api.outcome == 'success' && steps.web.outcome == 'success') && 'IS running' || 'is NOT running because it failed to start, so you cannot run cases: still write them if warranted, and report ALL_PASSING: no' }}.
             Write the hand-off to `${{ runner.temp }}/agent/regression.md`. Your final message is discarded.
           # Edit/Write are limited to the case and spec folders plus the hand-off file, so the author can't change
@@ -277,8 +289,20 @@ jobs:
         if: always() && steps.backlog.outcome == 'success'
         env:
           BASE: ${{ steps.backlog.outputs.base }}
+          PARENT: ${{ steps.backlog.outputs.parent }}
         run: |
           set -uo pipefail
+          # Move Claude's change (and only that) onto the backlog branch as one new commit on top of its tip, using
+          # a scratch index: no merge, no rebase, never a force-push.
+          transplant() {
+            git diff --binary "$BASE" HEAD -- qa/regression/cases qa/regression/specs > "$AGENT/new.patch" || return 1
+            local idx="$RUNNER_TEMP/transplant.index" tree
+            rm -f "$idx"
+            GIT_INDEX_FILE="$idx" git read-tree "$PARENT" || return 1
+            GIT_INDEX_FILE="$idx" git apply --cached "$AGENT/new.patch" || return 1
+            tree=$(GIT_INDEX_FILE="$idx" git write-tree) || return 1
+            git commit-tree "$tree" -p "$PARENT" -m "Regression cases for #$PR"
+          }
           # The suite check runs on what was COMMITTED, never the working tree: the committed cases and specs are
           # exported to a clean directory, and the checker comes from the default branch, so nothing left
           # uncommitted (or edited in place) can change the verdict.
@@ -300,7 +324,8 @@ jobs:
               if [ "$ahead" -eq 0 ]; then reason="the hand-off says cases changed, but nothing was committed"
               elif [ -n "$outside" ]; then reason="the commits touch files outside qa/regression/cases and specs: $(echo $outside)"
               elif ! check_committed > "$AGENT/check.txt" 2>&1; then reason="the suite check fails: $(tail -5 "$AGENT/check.txt" | tr '\n' ' ')"
-              else publish=true; fi ;;
+              elif ! commit=$(transplant 2> "$AGENT/transplant.txt"); then reason="the new cases don't apply onto the backlog branch: $(tail -3 "$AGENT/transplant.txt" | tr '\n' ' ')"
+              else publish=true; echo "commit=$commit" >> "$GITHUB_OUTPUT"; fi ;;
             none) [ "$ahead" -eq 0 ] || reason="the hand-off says no cases, but commits were made" ;;
             stopped) reason="the author stopped (see the hand-off)" ;;
             *) reason="no valid hand-off was written" ;;
@@ -316,6 +341,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.backlog.outputs.branch }}
+          COMMIT: ${{ steps.guard.outputs.commit }}
           BACKLOG_PR: ${{ steps.backlog.outputs.pr }}
           DRAFT: ${{ steps.guard.outputs.draft }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -352,7 +378,8 @@ jobs:
           fi
           head -c 60000 "$AGENT/body.md" > "$AGENT/body.trunc" && mv "$AGENT/body.trunc" "$AGENT/body.md"
           # The only commands the publish step may run, verbatim. BRANCH was validated against our naming scheme.
-          echo "push_cmd=git push origin HEAD:refs/heads/$BRANCH" >> "$GITHUB_OUTPUT"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no transplanted commit"; exit 1; }
+          echo "push_cmd=git push origin $COMMIT:refs/heads/$BRANCH" >> "$GITHUB_OUTPUT"
           if [ -z "$BACKLOG_PR" ]; then
             echo "create_cmd=gh pr create --base $DEFAULT_BRANCH --head $BRANCH --title 'Regression cases from merged PRs' --body-file $AGENT/body.md$([ "$DRAFT" = true ] && echo ' --draft')" >> "$GITHUB_OUTPUT"
           else
@@ -385,13 +412,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.backlog.outputs.branch }}
+          COMMIT: ${{ steps.guard.outputs.commit }}
           BACKLOG_PR: ${{ steps.backlog.outputs.pr }}
           DRAFT: ${{ steps.guard.outputs.draft }}
         run: |
           set -uo pipefail
           remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
-          if [ "$remote" != "$(git rev-parse HEAD)" ]; then
-            echo "FAILED: the backlog branch was not pushed (remote ${remote:-missing}, local $(git rev-parse --short HEAD))" > "$AGENT/published.txt"
+          if [ "$remote" != "$COMMIT" ]; then
+            echo "FAILED: the backlog branch was not pushed (remote ${remote:-missing}, expected ${COMMIT:0:12})" > "$AGENT/published.txt"
             exit 0
           fi
           pr=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json number,url,isCrossRepository \
@@ -423,7 +451,7 @@ jobs:
             echo "## Regression cases"
             echo
             if [ "$CONFLICT" = true ]; then
-              echo "⚠️ Not written: the open regression backlog PR conflicts with \`$DEFAULT_BRANCH\`. Resolve it, then re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
+              echo "⚠️ Not written: the cases on the open regression backlog PR no longer apply on top of \`$DEFAULT_BRANCH\`. Update that PR, then re-run with \`gh workflow run regression-author.yml -f pr_number=$PR\`."
             elif [ "$PUBLISH" = true ] && [[ "$published" == http* ]]; then
               echo "Added to the regression backlog: $published$([ "$DRAFT" = true ] && echo " (⚠️ not every case passed; marked draft + needs-human)")"
               echo
