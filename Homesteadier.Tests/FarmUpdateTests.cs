@@ -106,12 +106,15 @@ public class FarmUpdateTests
         longName.Name = new string('x', 256);
         var badLatitude = ValidUpdate();
         badLatitude.Latitude = 91m;
+        // Just past the limit: an int-typed [Range] would round 90.4 to 90 and accept it.
+        var fractionalBadLatitude = ValidUpdate();
+        fractionalBadLatitude.Latitude = 90.4m;
         var badLongitude = ValidUpdate();
         badLongitude.Longitude = -181m;
         var longPostalCode = ValidUpdate();
         longPostalCode.PostalCode = new string('9', 21);
 
-        foreach (var invalid in new[] { blankName, longName, badLatitude, badLongitude, longPostalCode })
+        foreach (var invalid in new[] { blankName, longName, badLatitude, fractionalBadLatitude, badLongitude, longPostalCode })
         {
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendAsync(HttpMethod.Put, path, invalid)).StatusCode);
         }
