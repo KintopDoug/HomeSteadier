@@ -5,3 +5,4 @@ results.json
 evidence/
 report.md
 tests/qa.spec.ts
+regression-out/

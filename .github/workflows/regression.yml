@@ -1,0 +1,346 @@
+# Regression suite: the step-by-step cases under qa/regression/ (see qa/regression/README.md), run end to end
+# against a throwaway stack built from one commit.
+#
+# MANUAL ONLY. There is deliberately no push / pull_request / schedule trigger and nothing calls this workflow:
+# the suite is expected to grow into a long run, and it is started by hand until we decide otherwise.
+#
+#   gh workflow run regression.yml                                   default branch, every case
+#   gh workflow run regression.yml -f filter=smoke -f shards=2
+#   gh workflow run regression.yml -f ref=my-branch -f triage=true
+#
+# Jobs, split by trust as in qa.yml:
+#   resolve  read-only, no Claude   pin the commit, refuse a stale/invalid suite, pick the cases, plan the shards
+#   run      NO secrets             per shard: boot Postgres + API + web from that commit, run its cases
+#   publish  contents:write only    render the report (renderer from the default branch), push screenshots to
+#                                   the qa-evidence branch, write the run summary. No Claude, runs no app code.
+#   triage   Claude, read-only      optional (triage=true) and only when something failed: classify each failure
+#   result   no permissions         turns the run red if any case failed or a shard produced no results
+#
+# The cases, specs and harness are taken from the commit under test (unlike qa.yml, which distrusts PR code):
+# only users with write access can dispatch this, and they choose the ref.
+name: Regression
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to test (empty = default branch)
+        required: false
+        default: ""
+      filter:
+        description: "Cases to run: ids, areas, tags or priorities, comma-separated; -term excludes (e.g. smoke,-slow)"
+        required: false
+        default: all
+      shards:
+        description: Parallel runners
+        type: choice
+        options: ["1", "2", "3", "4", "6", "8"]
+        default: "1"
+      triage:
+        description: Let Claude classify failures (regression / stale instructions / flaky / environment)
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One regression run per ref at a time; a second dispatch queues instead of cancelling a long run.
+concurrency:
+  group: regression-${{ inputs.ref || github.event.repository.default_branch }}
+  cancel-in-progress: false
+
+env:
+  FILTER: ${{ inputs.filter }}
+  SHARDS: ${{ inputs.shards }}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      matrix: ${{ steps.pin.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Refuse a stale or invalid suite
+        run: node qa/regression/regression.mjs check
+      - name: Select cases
+        run: |
+          mkdir -p regression-plan
+          node qa/regression/regression.mjs list "$FILTER" | tee regression-plan/plan.md
+          count=$(node qa/regression/regression.mjs select "$FILTER" | wc -l)
+          [ "$count" -gt 0 ] || { echo "::error::No regression cases match filter '$FILTER'"; exit 1; }
+      - id: pin
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "matrix=[$(seq -s, 1 "$SHARDS")]" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regression-plan
+          path: regression-plan/
+
+  run:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # GitHub-hosted maximum. The suite is expected to grow; past this, raise `shards` rather than the timeout.
+    timeout-minutes: 360
+    # NO secrets, read-only token, no persisted credentials: this job executes the app under test.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: homesteadier_admin
+          POSTGRES_PASSWORD: qa-ci-throwaway
+          POSTGRES_DB: homesteadier-db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U homesteadier_admin -d homesteadier-db"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      STACK_ROOT: app
+      STACK_LOG_DIR: ${{ github.workspace }}
+      STACK_NOTES_FILE: ${{ github.workspace }}/notes.txt
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install harness and browser
+        working-directory: app/qa
+        run: |
+          # Lockfile is Windows-generated; fall back to install if npm ci rejects it (see CLAUDE.md on ReactApp).
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Build and start API
+        run: bash app/qa/stack.sh start-api
+      - name: Start web
+        run: bash app/qa/stack.sh start-web
+      - name: Run regression shard ${{ matrix.shard }} of ${{ inputs.shards }}
+        working-directory: app/qa
+        env:
+          QA_REGRESSION_FILTER: ${{ inputs.filter }}
+          QA_WEB_URL: http://localhost:5173
+          QA_API_URL: http://localhost:5128
+        run: |
+          set +e
+          npx playwright test -c playwright.regression.config.ts --shard="${{ matrix.shard }}/$SHARDS"
+          echo "playwright exit code: $?" >> "$STACK_NOTES_FILE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-shard-${{ matrix.shard }}
+          path: |
+            app/qa/regression-out
+            api.log
+            web.log
+            notes.txt
+          if-no-files-found: ignore
+
+  publish:
+    needs: [resolve, run]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      failed: ${{ steps.render.outputs.failed }}
+      missing: ${{ steps.render.outputs.missing }}
+    steps:
+      # The renderer comes from the default branch; only the downloaded results come from the run.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: qa
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: regression-plan
+          path: regression-plan
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: regression-shard-*
+          path: shards
+      - id: render
+        name: Render report
+        env:
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          REF: ${{ inputs.ref || github.event.repository.default_branch }}
+        run: |
+          mkdir -p published
+          passed=0 failed=0 skipped=0 missing=0
+          for n in $(seq 1 "$SHARDS"); do
+            src="shards/regression-shard-$n"
+            out="published/shard-$n"
+            mkdir -p "$out/evidence"
+            if [ -f "$src/app/qa/regression-out/results.json" ]; then
+              node qa/render-report.mjs \
+                --results "$src/app/qa/regression-out/results.json" \
+                --test-results "$src/app/qa/regression-out/test-results" \
+                --noun "regression cases" --no-plan --out "$out" \
+                --base-url "https://raw.githubusercontent.com/${REPO}/qa-evidence/regression/run-${RUN_ID}/shard-$n"
+              read -r p f s < <(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(c.passed,c.failed,c.skipped)' "$out/counts.json")
+              passed=$((passed+p)); failed=$((failed+f)); skipped=$((skipped+s))
+            else
+              missing=$((missing+1))
+              { echo "### Shard $n produced no results"; echo; echo "The stack failed to start or the suite refused to load."; echo
+                echo '```'; tail -60 "$src/notes.txt" 2>/dev/null || echo "(no notes)"; echo '```'; } > "$out/report.md"
+            fi
+          done
+          {
+            echo "## Regression run: $([ "$failed" -eq 0 ] && [ "$missing" -eq 0 ] && echo "✅ PASS" || echo "❌ FAIL")"
+            echo
+            echo "**${passed} passed · ${failed} failed · ${skipped} skipped**$([ "$missing" -gt 0 ] && echo " · ${missing} shard(s) without results")"
+            echo
+            echo "Ref \`$REF\` at \`${SHA:0:12}\` · filter \`$FILTER\` · $SHARDS shard(s)"
+            echo
+            echo "<details><summary>Selected cases</summary>"; echo; cat regression-plan/plan.md; echo; echo "</details>"; echo
+          } > published/summary.md
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+      # Screenshots go on the orphan qa-evidence branch (as qa.yml does) so the summary can embed them. Only the
+      # .png/.webm files render-report.mjs size-capped and copied are published; nothing here is executed.
+      - name: Publish evidence to the qa-evidence branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ls published/shard-*/evidence/* > /dev/null 2>&1 || { echo "no evidence files to publish"; exit 0; }
+          mkdir -p ev && cd ev
+          git init -q -b qa-evidence
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads origin qa-evidence > /dev/null 2>&1; then
+            git fetch -q --depth 1 origin qa-evidence
+            git reset -q --hard FETCH_HEAD
+          fi
+          for dir in ../published/shard-*; do
+            dest="regression/run-${RUN_ID}/$(basename "$dir")"
+            mkdir -p "$dest"
+            cp -r "$dir/evidence" "$dest/"
+          done
+          git add -A
+          git commit -q -m "Regression evidence (run ${RUN_ID})"
+          for attempt in 1 2 3; do
+            git push -q origin HEAD:qa-evidence && exit 0
+            git fetch -q --depth 1 origin qa-evidence && git rebase -q FETCH_HEAD || true
+          done
+          echo "could not push evidence branch" >&2
+          exit 1
+      - name: Write run summary
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            cat published/summary.md
+            for f in published/shard-*/report.md; do echo; cat "$f"; done
+            echo
+            echo "---"
+            echo "Videos and traces of failures, plus API/web logs, are in the [run artifacts]($RUN_URL#artifacts)."
+          } | head -c 1000000 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-published
+          path: published/
+          if-no-files-found: ignore
+
+  triage:
+    needs: [resolve, publish]
+    if: >-
+      always() && inputs.triage && needs.publish.result == 'success' &&
+      (needs.publish.outputs.failed != '0' || needs.publish.outputs.missing != '0')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      # The triage brief comes from the default branch, so the ref under test cannot rewrite how it is judged.
+      - name: Use trusted skills from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- .claude CLAUDE.md
+      - uses: actions/download-artifact@v4
+        with:
+          name: regression-published
+          path: published
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: "claude"
+          prompt: |
+            Triage the failures of this regression run by following
+            .claude/skills/regression-triage/SKILL.md exactly. Write triage.md only.
+          claude_args: >-
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Write"
+      - name: Add triage to the run summary
+        if: always()
+        run: |
+          [ -f triage.md ] || { echo "Triage produced no triage.md." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          { echo "## Failure triage (Claude)"; echo; head -c 60000 triage.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-triage
+          path: triage.md
+          if-no-files-found: ignore
+
+  result:
+    needs: [resolve, run, publish, triage]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESOLVE: ${{ needs.resolve.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          FAILED: ${{ needs.publish.outputs.failed }}
+          MISSING: ${{ needs.publish.outputs.missing }}
+        run: |
+          [ "$RESOLVE" = success ] || { echo "::error::Suite not runnable (stale/invalid cases or empty filter); see the resolve job."; exit 1; }
+          [ "$PUBLISH" = success ] || { echo "::error::Publishing results failed; see the publish job."; exit 1; }
+          [ "${MISSING:-1}" = 0 ] || { echo "::error::$MISSING shard(s) produced no results."; exit 1; }
+          [ "${FAILED:-1}" = 0 ] || { echo "::error::$FAILED regression case(s) failed; see the run summary."; exit 1; }
+          echo "All selected regression cases passed."
