@@ -56,6 +56,17 @@ jobs:
           --health-cmd "pg_isready -U homesteadier_admin -d homesteadier-db"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
+      # Lifecycle label (#98). Removed by `work-issue-label-done` below, a separate job, so a failed, cancelled
+      # or timed-out run cannot leave it behind. Best effort: a labelling hiccup must not stop the work.
+      - name: Label the issue CLAUDE WORKING
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh label create "CLAUDE WORKING" --color 1d76db --description "Status: Claude is implementing this issue (set by claude.yml)" 2>/dev/null || true
+          gh api -X POST "repos/$GH_REPO/issues/$ISSUE/labels" -f "labels[]=CLAUDE WORKING" --silent
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -253,6 +264,24 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  # Clears CLAUDE WORKING however work-issue ended (success, failure, cancel, timeout). A separate job rather than
+  # an `if: always()` step, so it still runs when the work-issue job itself is killed by its timeout.
+  work-issue-label-done:
+    needs: work-issue
+    if: always() && needs.work-issue.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh api -X DELETE "repos/$GH_REPO/issues/$ISSUE/labels/CLAUDE%20WORKING" --silent \
+            || echo "CLAUDE WORKING was not on #$ISSUE"
+
   mention:
     if: >-
       (github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
@@ -318,6 +347,31 @@ jobs:
             --max-turns 25
             --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)"
 
+  # Lifecycle label (#98): QA REVIEWING is on the PR's linked issue (or the PR itself, when it links none) while
+  # this round's review and QA run. Set by its own tiny job, alongside `review` (same conditions), so the
+  # Claude-running review job keeps `issues: read`. Cleared by `qa-label-done` once review and QA have finished.
+  qa-label:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh label create "QA REVIEWING" --color fbca04 --description "Status: the PR for this is in automated review and QA" 2>/dev/null || true
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
+          gh api -X POST "repos/$GH_REPO/issues/${issue:-$PR}/labels" -f "labels[]=QA REVIEWING" --silent
+          echo "QA REVIEWING added to #${issue:-$PR}"
+
   # How many automatic fix attempts this issue has used since the last budget reset (the owner's
   # `claude-address-review` label, see claude-fix.yml), counted from marker comments that only
   # github-actions[bot] can author (so a stranger cannot spend or reset the budget). Lets QA re-run after a
@@ -358,15 +412,46 @@ jobs:
       github.event_name == 'pull_request' &&
       needs.review.result == 'success' &&
       (github.event.action != 'synchronize' || needs.ctx.outputs.attempts != '0')
+    # issues: write is only for qa.yml's `qa-label` job (the QA REVIEWING label); its Claude jobs keep issues: read.
     permissions:
       contents: write
       pull-requests: write
-      issues: read
+      issues: write
       id-token: write
     uses: ./.github/workflows/qa.yml
     with:
       pr_number: ${{ github.event.pull_request.number }}
     secrets: inherit
+
+  # Clears QA REVIEWING once this round's review and QA (if QA ran) have both finished, however they ended. Only
+  # removes a label this run added. If a manual QA run (`gh workflow run qa.yml`) for this PR is queued or running,
+  # it superseded this round's QA (qa.yml cancels in progress) and owns the label now, so leave it for that run.
+  qa-label-done:
+    needs: [qa-label, review, qa]
+    if: always() && needs.qa-label.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # qa.yml's run-name is "QA for PR #<n>" (it shows only on manual runs, which are the ones listed here).
+          manual=$(gh api "repos/$GH_REPO/actions/workflows/qa.yml/runs?event=workflow_dispatch&per_page=30" \
+            | jq --arg t "QA for PR #$PR" '[.workflow_runs[] | select(.status != "completed" and .display_title == $t)] | length')
+          if [ "$manual" -gt 0 ]; then
+            echo "A manual QA run for PR #$PR is still going; it clears QA REVIEWING when it ends."
+            exit 0
+          fi
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
+          gh api -X DELETE "repos/$GH_REPO/issues/${issue:-$PR}/labels/QA%20REVIEWING" --silent \
+            || echo "QA REVIEWING was not on #${issue:-$PR}"
 
   # The decision point of the automatic review/QA/fix loop. It runs after BOTH review and QA have posted, reads
   # their verdicts (from this run's comments only), and does exactly one of:

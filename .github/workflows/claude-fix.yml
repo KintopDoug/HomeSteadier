@@ -159,6 +159,18 @@ jobs:
           printf '%s\n' ${reset_marker:+"$reset_marker"} '<!-- claude-fix-attempt -->' "Claude fix attempt **$attempt of $MAX_FIX_ATTEMPTS** for PR #$PR ([run]($RUN_URL)).$note" \
             | gh issue comment "$target" --body-file -
 
+      # Lifecycle label (#98), on the issue (or the PR, if it links none). Covers both entry points (label and
+      # workflow_call). Removed by `fix-label-done` below, a separate job, so a timeout cannot leave it behind.
+      - name: Label CLAUDE FIXING
+        if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.gate.outputs.issue }}
+        run: |
+          gh label create "CLAUDE FIXING" --color d93f0b --description "Status: Claude is addressing review/QA feedback on the PR for this" 2>/dev/null || true
+          gh api -X POST "repos/$REPO/issues/${ISSUE:-$PR}/labels" -f "labels[]=CLAUDE FIXING" --silent
+
       # ---- Collect feedback deterministically, from trusted authors only. PR comments on a public repo can
       # be written by anyone; the fixer only ever sees the owner, the reviewer, and the QA reporter.
       - name: Collect trusted review and QA feedback
@@ -274,3 +286,24 @@ jobs:
             ${{ runner.temp }}/agent/api.log
           retention-days: 3
           if-no-files-found: ignore
+
+  # Clears CLAUDE FIXING however the fixer ended (success, failure, cancel, timeout). Runs whenever `fix` ran at
+  # all; if the gate declined to start the fixer there is no label and the delete is a harmless 404.
+  fix-label-done:
+    needs: fix
+    if: always() && needs.fix.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
+          gh api -X DELETE "repos/$GH_REPO/issues/${issue:-$PR}/labels/CLAUDE%20FIXING" --silent \
+            || echo "CLAUDE FIXING was not on #${issue:-$PR}"
