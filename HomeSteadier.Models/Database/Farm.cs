@@ -29,5 +29,7 @@ public partial class Farm
 
     public virtual ICollection<FarmInvitation> FarmInvitations { get; set; } = new List<FarmInvitation>();
 
+    public virtual ICollection<Garden> Gardens { get; set; } = new List<Garden>();
+
     public virtual ICollection<UserFarm> UserFarms { get; set; } = new List<UserFarm>();
 }

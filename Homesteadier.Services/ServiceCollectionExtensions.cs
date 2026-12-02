@@ -1,5 +1,6 @@
 using Homesteadier.Services.Auth;
 using Homesteadier.Services.Farms;
+using Homesteadier.Services.Gardens;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +39,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IFarmInvitationService>(sp => sp.GetRequiredService<FarmInvitationService>());
         services.AddScoped<ISignUpInvitationService>(sp => sp.GetRequiredService<FarmInvitationService>());
 
+        return services;
+    }
+
+    /// <summary>Registers <see cref="IGardenService"/>. Needs the farm services (membership checks).</summary>
+    public static IServiceCollection AddGardenServices(this IServiceCollection services)
+    {
+        services.AddScoped<IGardenService, GardenService>();
         return services;
     }
 

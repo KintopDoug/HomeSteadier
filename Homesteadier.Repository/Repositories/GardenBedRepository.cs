@@ -1,5 +1,6 @@
 using HomeSteadier.Models.Database;
 using Homesteadier.Repository;
+using Microsoft.EntityFrameworkCore;
 
 namespace Homesteadier.Repository.Repositories;
 
@@ -11,10 +12,18 @@ public class GardenBedRepository : Repository<GardenBed>, IGardenBedRepository
     {
     }
 
-    // Implement custom query methods here. Example:
-    // public async Task<GardenBed?> GetByIdAsync(int id)
-    // {
-    //     return await _context.Set<GardenBed>()
-    //         .FirstOrDefaultAsync(e => e.Id == id);
-    // }
+    public async Task<List<GardenBed>> GetByGardenIdAsync(int gardenId)
+    {
+        return await _context.Set<GardenBed>()
+            .AsNoTracking()
+            .Where(b => b.GardenId == gardenId)
+            .OrderBy(b => b.Id)
+            .ToListAsync();
+    }
+
+    public async Task<GardenBed?> GetInGardenAsync(int gardenId, int bedId)
+    {
+        return await _context.Set<GardenBed>()
+            .FirstOrDefaultAsync(b => b.Id == bedId && b.GardenId == gardenId);
+    }
 }

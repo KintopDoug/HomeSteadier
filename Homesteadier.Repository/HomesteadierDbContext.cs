@@ -20,6 +20,8 @@ public partial class HomesteadierDbContext : DbContext
 
     public virtual DbSet<FarmRoleType> FarmRoleTypes { get; set; }
 
+    public virtual DbSet<Garden> Gardens { get; set; }
+
     public virtual DbSet<GardenBed> GardenBeds { get; set; }
 
     public virtual DbSet<GardenBedCrop> GardenBedCrops { get; set; }
@@ -158,25 +160,74 @@ public partial class HomesteadierDbContext : DbContext
                 .HasColumnName("updated_at");
         });
 
+        modelBuilder.Entity<Garden>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("gardens_pkey");
+
+            entity.ToTable("gardens");
+
+            entity.HasIndex(e => e.FarmId, "ix_gardens_farm_id");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("created_at");
+            entity.Property(e => e.FarmId).HasColumnName("farm_id");
+            entity.Property(e => e.Name)
+                .HasMaxLength(255)
+                .HasColumnName("name");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("updated_at");
+
+            entity.HasOne(d => d.Farm).WithMany(p => p.Gardens)
+                .HasForeignKey(d => d.FarmId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("gardens_farm_id_fkey");
+        });
+
         modelBuilder.Entity<GardenBed>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("garden_bed_pkey");
 
             entity.ToTable("garden_bed");
 
+            entity.HasIndex(e => e.GardenId, "ix_garden_bed_garden_id");
+
             entity.Property(e => e.Id).HasColumnName("id");
-            entity.Property(e => e.Length)
-                .HasPrecision(6, 2)
-                .HasColumnName("length");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("created_at");
+            entity.Property(e => e.GardenId).HasColumnName("garden_id");
+            entity.Property(e => e.Geometry)
+                .HasColumnType("jsonb")
+                .HasColumnName("geometry");
             entity.Property(e => e.Name)
                 .HasMaxLength(255)
                 .HasColumnName("name");
+            entity.Property(e => e.PositionX)
+                .HasPrecision(10, 3)
+                .HasColumnName("position_x");
+            entity.Property(e => e.PositionY)
+                .HasPrecision(10, 3)
+                .HasColumnName("position_y");
+            entity.Property(e => e.RotationDeg)
+                .HasPrecision(6, 3)
+                .HasColumnName("rotation_deg");
+            entity.Property(e => e.ShapeType)
+                .HasMaxLength(20)
+                .HasColumnName("shape_type");
             entity.Property(e => e.SunlightHours)
                 .HasPrecision(6, 2)
                 .HasColumnName("sunlight_hours");
-            entity.Property(e => e.Width)
-                .HasPrecision(6, 2)
-                .HasColumnName("width");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("updated_at");
+
+            entity.HasOne(d => d.Garden).WithMany(p => p.GardenBeds)
+                .HasForeignKey(d => d.GardenId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("garden_bed_garden_id_fkey");
         });
 
         modelBuilder.Entity<GardenBedCrop>(entity =>
@@ -199,6 +250,7 @@ public partial class HomesteadierDbContext : DbContext
 
             entity.HasOne(d => d.GardenBed).WithMany(p => p.GardenBedCrops)
                 .HasForeignKey(d => d.GardenBedId)
+                .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("garden_bed_crops_garden_bed_id_fkey");
         });
 

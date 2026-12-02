@@ -5,9 +5,8 @@ namespace Homesteadier.Repository.Repositories;
 
 public interface IGardenBedRepository : IRepository<GardenBed>
 {
-    // Example custom query - uncomment and modify for your needs:
-    // Task<GardenBed?> GetByIdAsync(int id);
-    //
-    // Example filtered collection - uncomment and modify:
-    // Task<List<GardenBed>> GetActiveAsync();
+    Task<List<GardenBed>> GetByGardenIdAsync(int gardenId);
+
+    /// <summary>The bed, only if it belongs to the given garden (tracked, so it can be updated or removed).</summary>
+    Task<GardenBed?> GetInGardenAsync(int gardenId, int bedId);
 }
