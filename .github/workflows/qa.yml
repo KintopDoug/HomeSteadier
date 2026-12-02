@@ -337,7 +337,7 @@ jobs:
             Judge the QA evidence for PR #${{ inputs.pr_number }} by following
             .claude/skills/qa-report/SKILL.md exactly. Write verdict.txt and assessment.md only.
           claude_args: >-
-            --max-turns 30
+            --max-turns 50
             --allowedTools "Read,Glob,Grep,Write"
       - name: Post QA comment
         env:
