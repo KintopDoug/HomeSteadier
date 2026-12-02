@@ -179,6 +179,7 @@ builder.Services.AddSingleton(new FrontendUrls(ResolveFrontendBaseUrl(builder.Co
 // behind them. Those are internal to Homesteadier.Services, so this call is the whole wiring
 // surface — IFarmService / IFarmInvitationService / IFarmRoleTypeService are the only ways in.
 builder.Services.AddFarmServices(builder.Configuration);
+builder.Services.AddGardenServices();
 
 // Auth services: IAuthService / IPasswordService, with the token, session and password-reset machinery
 // internal to Homesteadier.Services. JwtSettings is shared because bearer validation above needs it too.

@@ -53,6 +53,8 @@ public class RequireFarmAdminTests
     private sealed class FakeAuthorization(bool isAdmin) : IFarmAuthorizationService
     {
         public Task<bool> IsAdminAsync(int userId, int farmId) => Task.FromResult(isAdmin);
+
+        public Task<bool> IsMemberAsync(int userId, int farmId) => Task.FromResult(isAdmin);
     }
 
     private static AuthorizationFilterContext ContextFor(object? farmId, bool signedIn, bool isAdmin)
