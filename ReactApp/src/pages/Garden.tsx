@@ -113,9 +113,14 @@ export const Garden = observer(() => {
             background: "#f4f1e8",
             overflow: "hidden",
             touchAction: "none",
+            userSelect: "none",
+            outline: "none",
             cursor,
           }}
+          tabIndex={-1}
           onPointerDown={(e) => {
+            // Take focus so a focused toolbar button doesn't swallow the Space key used for panning.
+            canvasRef.current?.focus({ preventScroll: true });
             const captured = viewModel.pointerDown(e.pointerId, e.pointerType, e.button, localPoint(e));
             if (captured) {
               e.preventDefault();

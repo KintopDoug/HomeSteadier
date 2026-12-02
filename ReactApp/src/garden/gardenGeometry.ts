@@ -82,7 +82,7 @@ export const screenToWorld = (p: Point, v: Viewport): Point => ({
   y: (p.y - v.offsetY) / v.scale,
 });
 
-/** Local-space outline of a shape. Circles are approximated by their bounding square corners elsewhere. */
+/** Local-space outline points of a shape. Circles have none here (bedBounds handles them from the radius). */
 export const localExtents = (shape: BedShape): Point[] => {
   switch (shape.kind) {
     case "rectangle": {
