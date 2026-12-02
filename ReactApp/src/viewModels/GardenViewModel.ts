@@ -95,6 +95,9 @@ export class GardenViewModel {
     this.errorMessage = null;
     try {
       if (this.farmId === undefined || Number.isNaN(this.farmId)) {
+        runInAction(() => {
+          this.errorMessage = "Select a farm to see its garden.";
+        });
         return;
       }
       const garden = await GardenApi.getForFarmAsync(this.farmId);
