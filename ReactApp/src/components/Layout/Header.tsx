@@ -129,6 +129,14 @@ export const Header = observer(() => {
 
               <MenuItem
                 component={Link}
+                to="/create-farm"
+                onClick={viewModel.closeUserMenu}
+              >
+                Create Farm
+              </MenuItem>
+
+              <MenuItem
+                component={Link}
                 to="/change-password"
                 onClick={viewModel.closeUserMenu}
               >
