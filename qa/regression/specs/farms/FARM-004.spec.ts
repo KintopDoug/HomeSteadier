@@ -1,7 +1,6 @@
 // case-sha256: 11c7a400ea75832b4ae4d28efac332322bc684dfda1a37cf0d5427abc699b0a2
 // Regression case FARM-004, compiled from qa/regression/cases/farms/FARM-004.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case FARM-004) and re-stamp the hash below.
-// case-sha256: <filled in by stamp>
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("FARM-004: A farm's last admin cannot be removed", async ({ page, request, shot }) => {

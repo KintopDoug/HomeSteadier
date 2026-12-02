@@ -1,7 +1,6 @@
 // case-sha256: 6da3be29b39181ef30c9b52c68c37e9ed07b0f242414a79d2af6ddc988935772
 // Regression case FARM-003, compiled from qa/regression/cases/farms/FARM-003.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case FARM-003) and re-stamp the hash below.
-// case-sha256: <filled in by stamp>
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("FARM-003: A farm admin can see the farm's members with name, email and role", async ({ page, request, shot }) => {
