@@ -71,9 +71,9 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Paste the JWT returned by /api/auth/login (no \"Bearer \" prefix needed).",
     });
 
-    options.AddSecurityRequirement(_ => new Microsoft.OpenApi.OpenApiSecurityRequirement
+    options.AddSecurityRequirement(document => new Microsoft.OpenApi.OpenApiSecurityRequirement
     {
-        [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", null, null)] = new List<string>(),
+        [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", document)] = new List<string>(),
     });
 });
 
