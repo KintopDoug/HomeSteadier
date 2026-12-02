@@ -30,11 +30,9 @@ export const FarmForm = observer(({ viewModel }: FarmFormProps) => {
         <Typography variant="h4" component="h1" align="center" sx={{ mb: viewModel.isEditing ? 3 : 1 }}>
           {viewModel.isEditing ? "Edit Farm" : "Create Your Farm"}
         </Typography>
-        {!viewModel.isEditing && (
+        {!viewModel.isEditing && session.farms.length === 0 && (
           <Typography align="center" sx={{ mb: 3 }}>
-            {session.farms.length === 0
-              ? "You're not associated with any farms yet. Create one to get started."
-              : "You'll be the admin of the new farm."}
+            You are not associated with any farms yet. Create one to get started.
           </Typography>
         )}
 
