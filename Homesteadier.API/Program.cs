@@ -284,7 +284,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI(c =>
     {
-        c.SwaggerEndpoint("/openapi/v1.json", "Homesteadier API v1");
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Homesteadier API v1");
     });
 }
 
