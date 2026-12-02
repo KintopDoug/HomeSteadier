@@ -5,6 +5,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Form, FormSubmitButton, FormTextField } from "../Form";
+import { session } from "../../stores/SessionStore";
 import type { FarmFormViewModel } from "../../viewModels/FarmFormViewModel";
 
 // Lengths mirror the farms table (and the API's request validation).
@@ -31,7 +32,9 @@ export const FarmForm = observer(({ viewModel }: FarmFormProps) => {
         </Typography>
         {!viewModel.isEditing && (
           <Typography align="center" sx={{ mb: 3 }}>
-            You're not associated with any farms yet. Create one to get started.
+            {session.farms.length === 0
+              ? "You're not associated with any farms yet. Create one to get started."
+              : "You'll be the admin of the new farm."}
           </Typography>
         )}
 

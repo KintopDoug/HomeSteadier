@@ -3,6 +3,7 @@ import { FarmApi } from "../api/FarmApi";
 import { getApiErrorMessage } from "../api/apiErrors";
 import { geocodeAddress } from "../services/geocoding";
 import { session } from "../stores/SessionStore";
+import { router } from "../router";
 import type { FarmResponse } from "../models/response/FarmResponse";
 
 export interface FarmFormValues {
@@ -211,6 +212,8 @@ export class FarmFormViewModel {
       const farm = await FarmApi.createAsync(request);
       session.setFarms([...session.farms, farm]);
       session.setActiveFarm(farm);
+      // Leave the create page (also reached from the user menu) for the new farm's home.
+      await router.navigate({ to: "/home" });
     } catch (error) {
       this.setErrorMessage(getApiErrorMessage(error, "Unable to create farm. Please try again."));
     }
