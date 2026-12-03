@@ -337,6 +337,10 @@ public partial class HomesteadierDbContext : DbContext
             entity.Property(e => e.Password)
                 .HasMaxLength(255)
                 .HasColumnName("password");
+            entity.Property(e => e.UnitSystem)
+                .HasMaxLength(10)
+                .HasDefaultValueSql("'imperial'::character varying")
+                .HasColumnName("unit_system");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnType("timestamp without time zone")

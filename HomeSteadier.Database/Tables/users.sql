@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS "public"."users" (
     "created_at" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "is_active" boolean NOT NULL DEFAULT true,
+    "unit_system" character varying(10) NOT NULL DEFAULT 'imperial'::character varying,
+    CONSTRAINT "ck_users_unit_system" CHECK (((unit_system)::text = ANY ((ARRAY['imperial'::character varying, 'metric'::character varying])::text[]))),
     CONSTRAINT "users_pkey" PRIMARY KEY (id),
     CONSTRAINT "users_email_key" UNIQUE (email)
 );

@@ -1,6 +1,7 @@
 using Homesteadier.Services.Auth;
 using Homesteadier.Services.Farms;
 using Homesteadier.Services.Gardens;
+using Homesteadier.Services.Users;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -46,6 +47,13 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddGardenServices(this IServiceCollection services)
     {
         services.AddScoped<IGardenService, GardenService>();
+        return services;
+    }
+
+    /// <summary>Registers <see cref="IUserPreferencesService"/>.</summary>
+    public static IServiceCollection AddUserServices(this IServiceCollection services)
+    {
+        services.AddScoped<IUserPreferencesService, UserPreferencesService>();
         return services;
     }
 

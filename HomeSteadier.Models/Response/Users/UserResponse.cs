@@ -20,6 +20,9 @@ public class UserResponse
 
     public bool IsActive { get; set; }
 
+    /// <summary>"imperial" or "metric".</summary>
+    public string UnitSystem { get; set; } = string.Empty;
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
@@ -31,6 +34,7 @@ public class UserResponse
         FirstName = user.FirstName,
         LastName = user.LastName,
         IsActive = user.IsActive,
+        UnitSystem = user.UnitSystem,
         CreatedAt = user.CreatedAt,
         UpdatedAt = user.UpdatedAt,
     };
