@@ -12,13 +12,22 @@ import { GardenViewModel } from "../viewModels/GardenViewModel";
 import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
-import { zoomPercent } from "../garden/gardenGeometry";
+import { ROTATION_HANDLE_OFFSET_PX } from "../viewModels/GardenViewModel";
+import { worldToScreen, zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
 import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
+import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
+
+const ARROWS: Record<string, [-1 | 0 | 1, -1 | 0 | 1]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 export const Garden = observer(() => {
   const activeFarmId = session.activeFarm?.id;
@@ -56,8 +65,14 @@ export const Garden = observer(() => {
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
       t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(t.tagName));
+    const isEditing = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
     const down = (e: KeyboardEvent) => {
       if (e.key === "Escape") viewModel.escape();
+      const arrow = ARROWS[e.key];
+      if (arrow && !e.altKey && !e.ctrlKey && !e.metaKey && !isEditing(e.target) && viewModel.nudge(arrow[0], arrow[1])) {
+        e.preventDefault();
+      }
       if (e.code === "Space" && !isTyping(e.target)) {
         e.preventDefault();
         viewModel.setSpaceDown(true);
@@ -91,6 +106,20 @@ export const Garden = observer(() => {
       : viewModel.tool !== "select"
         ? "crosshair"
         : "default";
+  const rotation = viewModel.rotationHandle;
+  const handle =
+    rotation && viewModel.tool === "select" && !viewModel.pending
+      ? (() => {
+          const from = worldToScreen(rotation.anchor, viewport);
+          return {
+            from,
+            to: {
+              x: from.x + rotation.direction.x * ROTATION_HANDLE_OFFSET_PX,
+              y: from.y + rotation.direction.y * ROTATION_HANDLE_OFFSET_PX,
+            },
+          };
+        })()
+      : null;
   const preview = viewModel.liveDraft ?? viewModel.pending;
   const previewShape = preview?.shape.kind === "rectangle" ? preview.shape : null;
 
@@ -171,7 +200,7 @@ export const Garden = observer(() => {
               canvasRef.current?.setPointerCapture(e.pointerId);
             }
           }}
-          onPointerMove={(e) => viewModel.pointerMove(e.pointerId, localPoint(e))}
+          onPointerMove={(e) => viewModel.pointerMove(e.pointerId, localPoint(e), e.shiftKey)}
           onPointerUp={(e) => viewModel.pointerUp(e.pointerId)}
           onPointerCancel={(e) => viewModel.pointerUp(e.pointerId, true)}
           onAuxClick={(e) => e.preventDefault()}
@@ -196,12 +225,13 @@ export const Garden = observer(() => {
                     aria-label={bed.name}
                     transform={`translate(${position.x} ${position.y}) rotate(${rotationDeg})`}
                     style={{ cursor: viewModel.isSpaceDown ? undefined : "pointer" }}
+                    onPointerDown={(e) => viewModel.beginMove(bed.id, e.pointerId, e.pointerType, e.button, localPoint(e))}
                     onClick={(e) => {
                       e.stopPropagation();
                       viewModel.selectBed(bed.id);
                     }}
                   >
-                    <BedShapeElement bed={bed} selected={selected} />
+                    <BedShapeElement bed={bed} selected={selected} overlapping={viewModel.overlappingBedIds.has(bed.id)} />
                   </g>
                 );
               })}
@@ -235,6 +265,30 @@ export const Garden = observer(() => {
                 {formatLength(previewShape.width, session.unitSystem)} × {formatLength(previewShape.length, session.unitSystem)}
               </text>
             )}
+            {handle && (
+              <g data-testid="bed-rotate-handle" style={{ cursor: "grab" }}>
+                <line
+                  x1={handle.from.x}
+                  y1={handle.from.y}
+                  x2={handle.to.x}
+                  y2={handle.to.y}
+                  stroke="#d9a441"
+                  strokeWidth={2}
+                  pointerEvents="none"
+                />
+                <circle
+                  cx={handle.to.x}
+                  cy={handle.to.y}
+                  r={8}
+                  fill="#fff"
+                  stroke="#d9a441"
+                  strokeWidth={3}
+                  role="button"
+                  aria-label="Rotate bed"
+                  onPointerDown={(e) => viewModel.beginRotate(e.pointerId, e.button)}
+                />
+              </g>
+            )}
             {viewModel.beds.map((bed) => (
               <text
                 key={bed.id}
@@ -255,6 +309,7 @@ export const Garden = observer(() => {
               <CircularProgress aria-label="Loading garden" />
             </div>
           )}
+          {viewModel.selectedBed && !viewModel.pending && <BedDetailsPanel viewModel={viewModel} bed={viewModel.selectedBed} />}
           {viewModel.pending && <BedDraftPanel viewModel={viewModel} draft={viewModel.pending} />}
           {viewModel.isEmpty && !viewModel.pending && !viewModel.drawing && (
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
@@ -272,7 +327,7 @@ export const Garden = observer(() => {
           </div>
         </div>
         <Typography variant="caption" color="text.secondary">
-          Pick Rectangle and drag to draw a bed; Esc cancels. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Rectangle and drag to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>

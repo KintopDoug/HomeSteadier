@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GardenApi } from "../api/GardenApi";
+import { session } from "../stores/SessionStore";
+import { GardenViewModel } from "./GardenViewModel";
+
+vi.mock("../api/GardenApi", () => ({
+  GardenApi: { updateBedAsync: vi.fn(), getForFarmAsync: vi.fn(), getBedsAsync: vi.fn() },
+}));
+
+const update = vi.mocked(GardenApi.updateBedAsync);
+
+const bed = (id: number, x: number, y: number) => ({
+  id,
+  name: `Bed ${id}`,
+  shapeType: "rectangle",
+  geometry: { width: 2, length: 1 },
+  sunlightHours: 6,
+  positionX: x,
+  positionY: y,
+  rotationDeg: 0,
+});
+
+const makeVm = async (beds = [bed(1, 0, 0)]) => {
+  vi.mocked(GardenApi.getForFarmAsync).mockResolvedValue({ id: 5 });
+  vi.mocked(GardenApi.getBedsAsync).mockResolvedValue(beds);
+  const vm = new GardenViewModel(1);
+  await vm.initialize();
+  vm.viewport = { scale: 100, offsetX: 0, offsetY: 0 }; // 1 px = 1 cm
+  return vm;
+};
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("moving and rotating beds", () => {
+  beforeEach(() => {
+    update.mockReset();
+    update.mockResolvedValue({});
+    session.signIn({ token: "t", user: { id: 1, unitSystem: "metric" } });
+  });
+
+  it("selects on pointer down, snaps the move to the unit step and saves when the drag ends", async () => {
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "mouse", 0, { x: 10, y: 10 });
+    expect(vm.selectedBedId).toBe(1);
+    expect(vm.pointerDown(1, "mouse", 0, { x: 10, y: 10 })).toBe(true);
+    vm.pointerMove(1, { x: 163, y: 54 }); // +1.53 m, +0.44 m -> 1.5 m, 0.4 m
+    expect(vm.selectedBed!.placement.position.x).toBeCloseTo(1.5, 9);
+    expect(vm.selectedBed!.placement.position.y).toBeCloseTo(0.4, 9);
+    expect(update).not.toHaveBeenCalled();
+    vm.pointerUp(1);
+    expect(vm.bedSaveStatus).toBe("saving");
+    await flush();
+    expect(update).toHaveBeenCalledWith(5, 1, expect.objectContaining({ positionX: 1.5, positionY: expect.closeTo(0.4, 9), name: "Bed 1", shapeType: "rectangle" }));
+    expect(vm.bedSaveStatus).toBe("saved");
+    expect(vm.changes).toHaveLength(1);
+    expect(vm.changes[0].before.position).toEqual({ x: 0, y: 0 });
+  });
+
+  it("a click without movement does not save", async () => {
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "mouse", 0, { x: 10, y: 10 });
+    vm.pointerDown(1, "mouse", 0, { x: 10, y: 10 });
+    vm.pointerUp(1);
+    await flush();
+    expect(update).not.toHaveBeenCalled();
+    expect(vm.bedSaveStatus).toBe("idle");
+  });
+
+  it("returns the bed to its last saved position when the save fails", async () => {
+    update.mockRejectedValue(new Error("boom"));
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
+    vm.pointerDown(1, "mouse", 0, { x: 0, y: 0 });
+    vm.pointerMove(1, { x: 200, y: 0 });
+    vm.pointerUp(1);
+    await flush();
+    expect(vm.bedSaveStatus).toBe("error");
+    expect(vm.bedSaveError).toBeTruthy();
+    expect(vm.selectedBed!.placement.position).toEqual({ x: 0, y: 0 });
+    expect(vm.changes).toHaveLength(0);
+  });
+
+  it("Esc during a drag restores the bed without saving", async () => {
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
+    vm.pointerDown(1, "mouse", 0, { x: 0, y: 0 });
+    vm.pointerMove(1, { x: 200, y: 0 });
+    vm.escape();
+    expect(vm.selectedBed!.placement.position).toEqual({ x: 0, y: 0 });
+    vm.pointerUp(1);
+    await flush();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("does not start a move with a draw tool active or while panning", async () => {
+    const vm = await makeVm();
+    vm.setTool("rectangle");
+    vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
+    expect(vm.isBedInteracting).toBe(false);
+    vm.setTool("select");
+    vm.setSpaceDown(true);
+    vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
+    expect(vm.isBedInteracting).toBe(false);
+  });
+
+  it("rotates in 15 degree steps, and freely with Shift", async () => {
+    const vm = await makeVm();
+    vm.selectBed(1);
+    vm.beginRotate(1, 0);
+    vm.pointerDown(1, "mouse", 0, { x: 0, y: -100 });
+    // pointer straight right of the centre -> 90 degrees
+    vm.pointerMove(1, { x: 100, y: 0 });
+    expect(vm.selectedBed!.placement.rotationDeg).toBeCloseTo(90, 9);
+    // 100 px right, 20 px up -> 90 - 11.3 = 78.7 -> snaps to 75
+    vm.pointerMove(1, { x: 100, y: -20 });
+    expect(vm.selectedBed!.placement.rotationDeg).toBeCloseTo(75, 9);
+    vm.pointerMove(1, { x: 100, y: -20 }, true);
+    expect(vm.selectedBed!.placement.rotationDeg).toBeCloseTo(78.69, 1);
+    vm.pointerUp(1);
+    await flush();
+    expect(update).toHaveBeenCalledWith(5, 1, expect.objectContaining({ rotationDeg: expect.closeTo(78.69, 1) }));
+  });
+
+  it("arrow keys nudge the selected bed by one snap step and save", async () => {
+    const vm = await makeVm();
+    expect(vm.nudge(1, 0)).toBe(false); // nothing selected
+    vm.selectBed(1);
+    expect(vm.nudge(1, 0)).toBe(true);
+    expect(vm.nudge(0, -1)).toBe(true);
+    expect(vm.selectedBed!.placement.position.x).toBeCloseTo(0.1, 9);
+    expect(vm.selectedBed!.placement.position.y).toBeCloseTo(-0.1, 9);
+    await flush();
+    await flush();
+    expect(update).toHaveBeenLastCalledWith(5, 1, expect.objectContaining({ positionX: expect.closeTo(0.1, 9), positionY: expect.closeTo(-0.1, 9) }));
+    expect(vm.bedSaveStatus).toBe("saved");
+  });
+
+  it("flags overlapping beds without blocking the move", async () => {
+    const vm = await makeVm([bed(1, 0, 0), bed(2, 5, 0)]);
+    expect(vm.overlappingBedIds.size).toBe(0);
+    vm.beginMove(2, 1, "mouse", 0, { x: 500, y: 0 });
+    vm.pointerDown(1, "mouse", 0, { x: 500, y: 0 });
+    vm.pointerMove(1, { x: 100, y: 0 });
+    expect(vm.overlappingBedIds).toEqual(new Set([1, 2]));
+    expect(vm.selectedOverlaps.map((b) => b.id)).toEqual([1]);
+    vm.pointerUp(1);
+    await flush();
+    expect(update).toHaveBeenCalled();
+  });
+});

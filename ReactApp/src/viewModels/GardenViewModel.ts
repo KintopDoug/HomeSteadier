@@ -6,7 +6,10 @@ import type { GardenBedResponse } from "../models/response/GardenBedResponse";
 import type { GardenResponse } from "../models/response/GardenResponse";
 import {
   bedBounds,
+  bedsOverlap,
   fitBounds,
+  normalizeDegrees,
+  topExtent,
   panBy,
   toNumber,
   unionBounds,
@@ -19,14 +22,61 @@ import {
   type Viewport,
 } from "../garden/gardenGeometry";
 import { DRAW_TOOLS, type BedDraft, type ToolId } from "../garden/drawing";
-import type { UnitSystem } from "../garden/units";
+import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import { session } from "../stores/SessionStore";
 
 export interface GardenBed {
   id: number;
   name: string;
+  sunlightHours: number;
   placement: BedPlacement;
 }
+
+/** One committed move or rotation, kept so that undo (#85) can reverse it. */
+export interface BedChange {
+  bedId: number;
+  before: BedPlacement;
+  after: BedPlacement;
+}
+
+export type BedSaveStatus = "idle" | "saving" | "saved" | "error";
+
+/** Rotation snaps to this many degrees unless Shift is held. */
+export const ROTATION_STEP_DEG = 15;
+/** Distance (px) from the top of a bed to its rotation handle. */
+export const ROTATION_HANDLE_OFFSET_PX = 28;
+
+// Plain-object copy (MobX proxies cannot be structuredClone'd).
+const cloneShape = (shape: BedShape): BedShape =>
+  shape.kind === "polygon"
+    ? { kind: "polygon", vertices: shape.vertices.map((v) => ({ x: v.x, y: v.y })) }
+    : { ...shape };
+
+const clonePlacement = (p: BedPlacement): BedPlacement => ({
+  shape: cloneShape(p.shape),
+  position: { ...p.position },
+  rotationDeg: p.rotationDeg,
+});
+
+const samePlacement = (a: BedPlacement, b: BedPlacement) =>
+  Math.abs(a.position.x - b.position.x) < 1e-9 &&
+  Math.abs(a.position.y - b.position.y) < 1e-9 &&
+  Math.abs(a.rotationDeg - b.rotationDeg) < 1e-9;
+
+const toGeometry = (shape: BedShape): GardenBedRequest["geometry"] => {
+  switch (shape.kind) {
+    case "rectangle":
+      return { width: shape.width, length: shape.length };
+    case "circle":
+      return { radius: shape.radius };
+    case "polygon":
+      return { vertices: shape.vertices.map((v) => ({ x: v.x, y: v.y })) };
+  }
+};
+
+type Interaction =
+  | { kind: "move"; bedId: number; pointerId: number; grab: Point; before: BedPlacement }
+  | { kind: "rotate"; bedId: number; pointerId: number; before: BedPlacement };
 
 const toShape = (bed: GardenBedResponse): BedShape | null => {
   const g = bed.geometry;
@@ -48,6 +98,7 @@ export const toGardenBed = (bed: GardenBedResponse): GardenBed | null => {
   return {
     id: toNumber(bed.id),
     name: bed.name ?? "",
+    sunlightHours: toNumber(bed.sunlightHours),
     placement: {
       shape,
       position: { x: toNumber(bed.positionX), y: toNumber(bed.positionY) },
@@ -86,6 +137,17 @@ export class GardenViewModel {
   isSaving = false;
   saveError: string | null = null;
 
+  /** State of saving a moved or rotated bed (separate from `isSaving`, which is for new beds). */
+  bedSaveStatus: BedSaveStatus = "idle";
+  bedSaveError: string | null = null;
+  /** Every committed move/rotation, oldest first. Undo (#85) reads this. */
+  changes: BedChange[] = [];
+
+  private interaction: Interaction | null = null;
+  private lastSaved = new Map<number, BedPlacement>();
+  private inFlight = new Set<number>();
+  private dirty = new Set<number>();
+  private unsaved = new Map<number, BedPlacement>();
   private hasFitted = false;
   private pointers = new Map<number, Point>();
   private pinch: { distance: number; center: Point } | null = null;
@@ -120,6 +182,7 @@ export class GardenViewModel {
       runInAction(() => {
         this.garden = garden;
         this.beds = beds.map(toGardenBed).filter((b): b is GardenBed => b !== null);
+        this.lastSaved = new Map(this.beds.map((b) => [b.id, clonePlacement(b.placement)]));
       });
     } catch (error) {
       runInAction(() => {
@@ -136,6 +199,179 @@ export class GardenViewModel {
   // ---- selection ----
   selectBed(id: number | null) {
     this.selectedBedId = id;
+  }
+
+  /** Ids of beds that share area with another bed. Overlap is a warning only; nothing blocks it. */
+  get overlappingBedIds(): Set<number> {
+    const ids = new Set<number>();
+    for (let i = 0; i < this.beds.length; i++) {
+      for (let j = i + 1; j < this.beds.length; j++) {
+        if (bedsOverlap(this.beds[i].placement, this.beds[j].placement)) {
+          ids.add(this.beds[i].id);
+          ids.add(this.beds[j].id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  /** The other beds the selected bed overlaps. */
+  get selectedOverlaps(): GardenBed[] {
+    const bed = this.selectedBed;
+    if (!bed) return [];
+    return this.beds.filter((o) => o.id !== bed.id && bedsOverlap(bed.placement, o.placement));
+  }
+
+  get isBedInteracting() {
+    return this.interaction !== null;
+  }
+
+  /** Screen-independent rotation handle anchor: the world point at the top-centre of the selected bed, plus its direction. */
+  get rotationHandle(): { anchor: Point; direction: Point } | null {
+    const bed = this.selectedBed;
+    if (!bed) return null;
+    const { position, rotationDeg, shape } = bed.placement;
+    const rad = (rotationDeg * Math.PI) / 180;
+    const direction = { x: Math.sin(rad), y: -Math.cos(rad) };
+    const top = topExtent(shape);
+    return { anchor: { x: position.x + direction.x * top, y: position.y + direction.y * top }, direction };
+  }
+
+  // ---- moving, rotating, nudging ----
+  /** Pointer down on a bed with the select tool: selects it and starts a move. */
+  beginMove(bedId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
+    const bed = this.beds.find((b) => b.id === bedId);
+    if (!bed || this.tool !== "select" || this.pending || this.isSpaceDown || button !== 0) return;
+    if (pointerType === "touch" && this.pointers.size > 0) return;
+    this.selectedBedId = bedId;
+    this.interaction = {
+      kind: "move",
+      bedId,
+      pointerId,
+      grab: this.grabOffset(bed, pos),
+      before: clonePlacement(bed.placement),
+    };
+  }
+
+  private grabOffset(bed: GardenBed, pos: Point): Point {
+    const world = screenToWorld(pos, this.viewport);
+    return { x: world.x - bed.placement.position.x, y: world.y - bed.placement.position.y };
+  }
+
+  /** Pointer down on the rotation handle of the selected bed. */
+  beginRotate(pointerId: number, button: number) {
+    const bed = this.selectedBed;
+    if (!bed || button !== 0 || this.tool !== "select" || this.pending || this.interaction) return;
+    this.interaction = { kind: "rotate", bedId: bed.id, pointerId, before: clonePlacement(bed.placement) };
+  }
+
+  private updateInteraction(pos: Point, shift: boolean) {
+    const it = this.interaction;
+    const bed = it && this.beds.find((b) => b.id === it.bedId);
+    if (!it || !bed) return;
+    const world = screenToWorld(pos, this.viewport);
+    if (it.kind === "move") {
+      bed.placement.position = {
+        x: snapToStep(world.x - it.grab.x, this.unitSystem),
+        y: snapToStep(world.y - it.grab.y, this.unitSystem),
+      };
+    } else {
+      const { position } = bed.placement;
+      const deg = (Math.atan2(world.y - position.y, world.x - position.x) * 180) / Math.PI + 90;
+      const snapped = shift ? deg : Math.round(deg / ROTATION_STEP_DEG) * ROTATION_STEP_DEG;
+      bed.placement.rotationDeg = normalizeDegrees(snapped);
+    }
+  }
+
+  /** Ends the move/rotation: saves if it changed anything, otherwise just drops it. */
+  private finishInteraction(cancelled: boolean) {
+    const it = this.interaction;
+    this.interaction = null;
+    const bed = it && this.beds.find((b) => b.id === it.bedId);
+    if (!it || !bed) return;
+    if (cancelled || samePlacement(it.before, bed.placement)) {
+      bed.placement = clonePlacement(it.before);
+      return;
+    }
+    void this.commitChange(bed, it.before);
+  }
+
+  /** Arrow keys: moves the selected bed one snap step. Returns true when the key was used. */
+  nudge(dx: -1 | 0 | 1, dy: -1 | 0 | 1): boolean {
+    const bed = this.selectedBed;
+    if (!bed || this.tool !== "select" || this.pending || this.interaction) return false;
+    const step = snapStepMetres(this.unitSystem);
+    const before = clonePlacement(bed.placement);
+    bed.placement.position = {
+      x: snapToStep(bed.placement.position.x + dx * step, this.unitSystem),
+      y: snapToStep(bed.placement.position.y + dy * step, this.unitSystem),
+    };
+    void this.commitChange(bed, before);
+    return true;
+  }
+
+  private async commitChange(bed: GardenBed, before: BedPlacement) {
+    // Changes made while a save is in flight share one undo record, from the first `before`.
+    if (!this.unsaved.has(bed.id)) this.unsaved.set(bed.id, before);
+    await this.persistBed(bed.id);
+  }
+
+  /**
+   * Saves a bed's current placement. A change made while a save is in flight is sent right after
+   * it. On failure the bed returns to its last saved placement.
+   */
+  private async persistBed(bedId: number) {
+    const gardenId = this.garden?.id;
+    if (gardenId === undefined) return;
+    if (this.inFlight.has(bedId)) {
+      this.dirty.add(bedId);
+      return;
+    }
+    this.inFlight.add(bedId);
+    this.bedSaveStatus = "saving";
+    this.bedSaveError = null;
+    try {
+      do {
+        this.dirty.delete(bedId);
+        const bed = this.beds.find((b) => b.id === bedId);
+        if (!bed) return;
+        const sent = clonePlacement(bed.placement);
+        const request: GardenBedRequest = {
+          name: bed.name,
+          shapeType: sent.shape.kind,
+          geometry: toGeometry(sent.shape),
+          sunlightHours: bed.sunlightHours,
+          positionX: sent.position.x,
+          positionY: sent.position.y,
+          rotationDeg: sent.rotationDeg,
+        };
+        try {
+          await GardenApi.updateBedAsync(toNumber(gardenId), bedId, request);
+        } catch (error) {
+          runInAction(() => {
+            this.dirty.delete(bedId);
+            if (this.interaction?.bedId === bedId) this.interaction = null;
+            const current = this.beds.find((b) => b.id === bedId);
+            const saved = this.lastSaved.get(bedId);
+            if (current && saved) current.placement = clonePlacement(saved);
+            this.unsaved.delete(bedId);
+            this.bedSaveStatus = "error";
+            this.bedSaveError = getApiErrorMessage(error, "Unable to save the bed. It was returned to its last saved position.");
+          });
+          return;
+        }
+        runInAction(() => this.lastSaved.set(bedId, sent));
+      } while (this.dirty.has(bedId));
+      runInAction(() => {
+        const before = this.unsaved.get(bedId);
+        const after = this.lastSaved.get(bedId);
+        this.unsaved.delete(bedId);
+        if (before && after) this.changes.push({ bedId, before, after: clonePlacement(after) });
+        this.bedSaveStatus = "saved";
+      });
+    } finally {
+      runInAction(() => this.inFlight.delete(bedId));
+    }
   }
 
   // ---- tools & drawing ----
@@ -163,6 +399,10 @@ export class GardenViewModel {
 
   /** Esc: abandons a drag in progress, or an unsaved draft. */
   escape() {
+    if (this.interaction) {
+      this.finishInteraction(true);
+      return;
+    }
     if (this.isSaving) return;
     this.cancelDrawing();
   }
@@ -276,11 +516,13 @@ export class GardenViewModel {
     if (pointerType === "touch") {
       if (this.pointers.size === 2) {
         if (this.drawing) this.cancelDrawing();
+        if (this.interaction) this.finishInteraction(true);
         this.startPinch();
         return true;
       }
       return false;
     }
+    if (this.interaction?.pointerId === id) return true;
     if (button === 1 || (button === 0 && this.isSpaceDown)) {
       this.panPointerId = id;
       this.isPanning = true;
@@ -295,7 +537,7 @@ export class GardenViewModel {
     return false;
   }
 
-  pointerMove(id: number, pos: Point) {
+  pointerMove(id: number, pos: Point, shift = false) {
     const prev = this.pointers.get(id);
     if (!prev) return;
     this.pointers.set(id, pos);
@@ -309,6 +551,8 @@ export class GardenViewModel {
       }
       this.viewport = v;
       this.pinch = { distance, center };
+    } else if (this.interaction?.pointerId === id) {
+      this.updateInteraction(pos, shift);
     } else if (this.drawPointerId === id && this.drawing) {
       this.drawing = { start: this.drawing.start, end: screenToWorld(pos, this.viewport) };
     } else if (this.panPointerId === id) {
@@ -318,6 +562,7 @@ export class GardenViewModel {
 
   pointerUp(id: number, cancelled = false) {
     this.pointers.delete(id);
+    if (this.interaction?.pointerId === id) this.finishInteraction(cancelled);
     if (this.drawPointerId === id) {
       const draft = cancelled ? null : this.liveDraft;
       this.drawing = null;
@@ -342,6 +587,6 @@ export class GardenViewModel {
   }
 
   get isGesturing() {
-    return this.isPanning || this.pinch !== null || this.drawing !== null;
+    return this.isPanning || this.pinch !== null || this.drawing !== null || this.interaction !== null;
   }
 }
