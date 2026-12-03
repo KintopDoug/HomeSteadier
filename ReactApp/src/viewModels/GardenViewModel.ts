@@ -163,6 +163,7 @@ export class GardenViewModel {
 
   /** Esc: abandons a drag in progress, or an unsaved draft. */
   escape() {
+    if (this.isSaving) return;
     this.cancelDrawing();
   }
 
@@ -190,7 +191,7 @@ export class GardenViewModel {
           this.beds.push(bed);
           this.selectedBedId = bed.id;
         }
-        this.pending = null;
+        if (this.pending === draft) this.pending = null;
       });
       return true;
     } catch (error) {

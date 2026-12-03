@@ -12,7 +12,8 @@ import { BedDraftFormViewModel } from "../../viewModels/BedDraftFormViewModel";
 
 /** Shown after a drag finishes: name the bed (and tweak its size) then save or cancel. */
 export const BedDraftPanel = observer(({ viewModel, draft }: { viewModel: GardenViewModel; draft: BedDraft }) => {
-  const form = useMemo(() => new BedDraftFormViewModel(draft, viewModel.unitSystem), [draft, viewModel]);
+  const unitSystem = viewModel.unitSystem;
+  const form = useMemo(() => new BedDraftFormViewModel(draft, unitSystem), [draft, unitSystem]);
   const show = form.submitted;
   return (
     <Paper
