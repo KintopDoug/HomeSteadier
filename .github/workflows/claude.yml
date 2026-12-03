@@ -483,6 +483,7 @@ jobs:
       contents: read
       pull-requests: write
       issues: write
+      actions: read # reads this run's start time; required while the repo is private
     outputs:
       action: ${{ steps.decide.outputs.action }}
     steps:
