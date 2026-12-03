@@ -1,8 +1,5 @@
 import { makeAutoObservable, runInAction } from "mobx";
 import { GardenApi } from "../api/GardenApi";
-import { UsersApi } from "../api/UsersApi";
-import { session } from "../stores/SessionStore";
-import { normalizeUnitSystem, type UnitSystem } from "../garden/units";
 import { getApiErrorMessage } from "../api/apiErrors";
 import type { GardenBedResponse } from "../models/response/GardenBedResponse";
 import type { GardenResponse } from "../models/response/GardenResponse";
@@ -75,7 +72,6 @@ export class GardenViewModel {
   isSpaceDown = false;
   isPanning = false;
 
-  private unitSaveCounter = 0;
   private hasFitted = false;
   private pointers = new Map<number, Point>();
   private pinch: { distance: number; center: Point } | null = null;
@@ -84,29 +80,6 @@ export class GardenViewModel {
   constructor(farmId: string | number | undefined) {
     this.farmId = farmId === undefined ? undefined : Number(farmId);
     makeAutoObservable(this, {}, { autoBind: true });
-  }
-
-  /** The user's saved unit system (imperial until they choose otherwise). */
-  get unitSystem(): UnitSystem {
-    return normalizeUnitSystem(session.user?.unitSystem);
-  }
-
-  /** Switches units at once and saves in the background; on failure shows an error and reverts. */
-  async setUnitSystem(next: UnitSystem) {
-    const previous = this.unitSystem;
-    if (next === previous) return;
-    const request = ++this.unitSaveCounter;
-    session.setUnitSystem(next);
-    try {
-      await UsersApi.updateUnitSystemAsync({ unitSystem: next });
-    } catch (error) {
-      runInAction(() => {
-        // A newer toggle supersedes this one; only the latest save may revert.
-        if (request !== this.unitSaveCounter) return;
-        session.setUnitSystem(previous);
-        this.errorMessage = getApiErrorMessage(error, "Unable to save your unit preference. Please try again.");
-      });
-    }
   }
 
   get selectedBed() {

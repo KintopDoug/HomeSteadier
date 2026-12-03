@@ -2,6 +2,7 @@ import { makeAutoObservable } from "mobx";
 import type { AuthResponse } from "../models/response/AuthResponse";
 import type { UserResponse } from "../models/response/UserResponse";
 import type { FarmResponse } from "../models/response/FarmResponse";
+import { normalizeUnitSystem, type UnitSystem } from "../garden/units";
 
 const ACTIVE_FARM_ID_STORAGE_KEY = "activeFarmId";
 
@@ -54,7 +55,12 @@ class Session {
     localStorage.removeItem(ACTIVE_FARM_ID_STORAGE_KEY);
   }
 
-  setUnitSystem(unitSystem: string) {
+  get unitSystem(): UnitSystem {
+    return normalizeUnitSystem(this.user?.unitSystem);
+  }
+
+  /** Local only; UnitSystemViewModel saves it. */
+  setUnitSystem(unitSystem: UnitSystem) {
     if (this.user) this.user = { ...this.user, unitSystem };
   }
 

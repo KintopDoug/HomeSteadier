@@ -16,6 +16,7 @@ import { zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
 import { scaleBar } from "../garden/units";
 import { session } from "../stores/SessionStore";
+import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
 
 export const Garden = observer(() => {
   const activeFarmId = session.activeFarm?.id;
@@ -24,6 +25,8 @@ export const Garden = observer(() => {
     vm.initialize();
     return vm;
   }, [activeFarmId]);
+
+  const units = useMemo(() => new UnitSystemViewModel(), []);
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -77,7 +80,7 @@ export const Garden = observer(() => {
   };
 
   const { viewport } = viewModel;
-  const bar = scaleBar(viewport.scale, viewModel.unitSystem);
+  const bar = scaleBar(viewport.scale, session.unitSystem);
   const cursor = viewModel.isPanning ? "grabbing" : viewModel.isSpaceDown ? "grab" : "default";
 
   return (
@@ -87,6 +90,7 @@ export const Garden = observer(() => {
           {session.activeFarm?.name ? `${session.activeFarm.name} garden` : "Garden"}
         </Typography>
         {viewModel.errorMessage && <Alert severity="error">{viewModel.errorMessage}</Alert>}
+        {units.errorMessage && <Alert severity="error">{units.errorMessage}</Alert>}
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }} role="toolbar" aria-label="Garden view">
           <IconButton aria-label="Zoom out" onClick={viewModel.zoomOut}>
             <RemoveIcon />
@@ -107,8 +111,8 @@ export const Garden = observer(() => {
             exclusive
             size="small"
             aria-label="Units"
-            value={viewModel.unitSystem}
-            onChange={(_, value: UnitSystem | null) => value && viewModel.setUnitSystem(value)}
+            value={session.unitSystem}
+            onChange={(_, value: UnitSystem | null) => value && units.select(value)}
             sx={{ ml: "auto" }}
           >
             <ToggleButton value="imperial">Imperial</ToggleButton>
