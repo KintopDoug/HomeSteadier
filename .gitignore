@@ -165,3 +165,6 @@ TestResults/
 
 # The QA harness lockfile is committed so CI installs exactly the pinned Playwright toolchain.
 !qa/package-lock.json
+
+# Local-only utility files
+LOCAL_UTILS/
