@@ -37,9 +37,12 @@ gives trusted copies from the default branch; use those, not the checked-out bra
    has already applied, so after editing one, `database gen` is only correct against a database built from empty.
    If you cannot build one, leave `Tables/` alone and say in the report that the snapshots are out of date.
 3. **Nits:** fix the cheap ones; list the rest as skipped with a reason.
-4. **QA feedback:** if QA was INCONCLUSIVE or failed, decide whether the *app* or the *test* is wrong. Fix real app
+4. **CI failures:** a comment saying `CI failed: dotnet` or `react` means that job of `ci.yml` failed on the PR.
+   Reproduce it with the commands under Verify and fix the cause; never skip, delete or weaken a test to get green.
+   If you cannot reproduce it, change nothing for it and say so under "Needs a human".
+5. **QA feedback:** if QA was INCONCLUSIVE or failed, decide whether the *app* or the *test* is wrong. Fix real app
    defects. Do not bend app code to satisfy a flawed test or screenshot; say what is wrong with the test.
-5. **Stay in scope.** No refactors or unrelated changes. Do not edit `.github/workflows/` (the app token cannot
+6. **Stay in scope.** No refactors or unrelated changes. Do not edit `.github/workflows/` (the app token cannot
    push them). Do not touch secrets.
 
 ## Verify (must pass before you push)
