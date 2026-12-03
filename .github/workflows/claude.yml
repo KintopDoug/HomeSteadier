@@ -618,11 +618,33 @@ jobs:
               reasons+=("QA $(printf '%s' "$qa_line" | grep -oE 'FAIL|INCONCLUSIVE' | head -1)")
             fi
           fi
+          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
+
+          # Outcome labels (#132). CLAUDE DONE when this round passed outright; CLAUDE QA/REVIEW FAILED when anything
+          # failed, on every failing round (including those that start a fix). Set from the same verdicts as the
+          # decision below. Neither is set when there is no evidence either way (no verdict, or QA did not run).
+          set_outcome() { # $1 label to add, $2 label to remove, $3 colour, $4 description
+            gh label create "$1" --color "$3" --description "$4" 2>/dev/null || true
+            gh pr edit "$PR" --remove-label "$2" >/dev/null 2>&1 || true
+            gh pr edit "$PR" --add-label "$1" >/dev/null || echo "::warning::could not add $1 to PR #$PR"
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --remove-label "$2" >/dev/null 2>&1 || true
+              gh issue edit "$issue" --add-label "$1" >/dev/null || echo "::warning::could not add $1 to issue #$issue"
+            fi
+          }
+
           if [ "${#reasons[@]}" -eq 0 ]; then
+            if printf '%s' "$review_line" | grep -qi 'Verdict:\*\* approve' \
+              && [ "$CI_RESULTS" = "dotnet=success react=success" ] \
+              && printf '%s' "$qa_line" | grep -qE 'PASS|NOT APPLICABLE'; then
+              set_outcome "CLAUDE DONE" "CLAUDE QA/REVIEW FAILED" 9d49f5 "Automated review and QA passed"
+              echo "Review approved, CI green and QA passed: CLAUDE DONE."
+            fi
             echo "Nothing is failing (or there is no verdict to act on). Stopping."
             exit 0
           fi
           why=$(printf '%s; ' "${reasons[@]}"); why=${why%; }
+          set_outcome "CLAUDE QA/REVIEW FAILED" "CLAUDE DONE" b60205 "Automated review, CI or QA failed for this PR"
 
           labels=$(gh pr view "$PR" --json labels --jq '[.labels[].name] | join(",")')
           case ",$labels," in
