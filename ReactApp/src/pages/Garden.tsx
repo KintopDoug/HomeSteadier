@@ -121,7 +121,8 @@ export const Garden = observer(() => {
         })()
       : null;
   const preview = viewModel.liveDraft ?? viewModel.pending;
-  const previewShape = preview?.shape.kind === "rectangle" ? preview.shape : null;
+  const previewShape = preview?.shape.kind === "rectangle" || preview?.shape.kind === "circle" ? preview.shape : null;
+  const previewHalfHeight = previewShape ? (previewShape.kind === "circle" ? previewShape.radius : previewShape.length / 2) : 0;
 
   return (
     <div className="garden-page" style={{ width: "100%", maxWidth: 1200 }}>
@@ -236,33 +237,44 @@ export const Garden = observer(() => {
                 );
               })}
               {previewShape && preview && (
-                <rect
-                  data-testid="bed-draft-preview"
-                  x={preview.position.x - previewShape.width / 2}
-                  y={preview.position.y - previewShape.length / 2}
-                  width={previewShape.width}
-                  height={previewShape.length}
-                  fill="#6b7f4b"
-                  fillOpacity={0.35}
-                  stroke="#3f4d2b"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                  vectorEffect="non-scaling-stroke"
-                  pointerEvents="none"
-                />
+                (() => {
+                  const common = {
+                    "data-testid": "bed-draft-preview",
+                    fill: "#6b7f4b",
+                    fillOpacity: 0.35,
+                    stroke: "#3f4d2b",
+                    strokeWidth: 2,
+                    strokeDasharray: "6 4",
+                    vectorEffect: "non-scaling-stroke" as const,
+                    pointerEvents: "none" as const,
+                  };
+                  return previewShape.kind === "circle" ? (
+                    <circle {...common} cx={preview.position.x} cy={preview.position.y} r={previewShape.radius} />
+                  ) : (
+                    <rect
+                      {...common}
+                      x={preview.position.x - previewShape.width / 2}
+                      y={preview.position.y - previewShape.length / 2}
+                      width={previewShape.width}
+                      height={previewShape.length}
+                    />
+                  );
+                })()
               )}
             </g>
             {previewShape && preview && viewModel.drawing && (
               <text
                 data-testid="bed-draft-size"
                 x={preview.position.x * viewport.scale + viewport.offsetX}
-                y={(preview.position.y - previewShape.length / 2) * viewport.scale + viewport.offsetY - 8}
+                y={(preview.position.y - previewHalfHeight) * viewport.scale + viewport.offsetY - 8}
                 textAnchor="middle"
                 fontSize={13}
                 fill="#1f2a12"
                 pointerEvents="none"
               >
-                {formatLength(previewShape.width, session.unitSystem)} × {formatLength(previewShape.length, session.unitSystem)}
+                {previewShape.kind === "circle"
+                  ? `Ø ${formatLength(previewShape.radius * 2, session.unitSystem)}`
+                  : `${formatLength(previewShape.width, session.unitSystem)} × ${formatLength(previewShape.length, session.unitSystem)}`}
               </text>
             )}
             {handle && (
@@ -327,7 +339,7 @@ export const Garden = observer(() => {
           </div>
         </div>
         <Typography variant="caption" color="text.secondary">
-          Pick Rectangle and drag to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>

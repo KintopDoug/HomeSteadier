@@ -2,7 +2,7 @@ import { makeAutoObservable } from "mobx";
 import type { BedDraft } from "../garden/drawing";
 import { formatLength, parseLength, type UnitSystem } from "../garden/units";
 
-/** Form state for naming a freshly drawn rectangle. Width and length are typed in the active unit. */
+/** Form state for naming a freshly drawn bed. Sizes are typed in the active unit (a circle has only a diameter). */
 export class BedDraftFormViewModel {
   name = "";
   sunlightHours = "6";
@@ -10,10 +10,18 @@ export class BedDraftFormViewModel {
   length: string;
   submitted = false;
   readonly unitSystem: UnitSystem;
+  /** A circle has one size field, the diameter, held in `width`. */
+  readonly isCircle: boolean;
 
   constructor(draft: BedDraft, unitSystem: UnitSystem) {
     this.unitSystem = unitSystem;
-    this.width = draft.shape.kind === "rectangle" ? formatLength(draft.shape.width, unitSystem) : "";
+    this.isCircle = draft.shape.kind === "circle";
+    this.width =
+      draft.shape.kind === "rectangle"
+        ? formatLength(draft.shape.width, unitSystem)
+        : draft.shape.kind === "circle"
+          ? formatLength(draft.shape.radius * 2, unitSystem)
+          : "";
     this.length = draft.shape.kind === "rectangle" ? formatLength(draft.shape.length, unitSystem) : "";
     makeAutoObservable(this, {}, { autoBind: true });
   }
@@ -56,7 +64,8 @@ export class BedDraftFormViewModel {
   }
 
   get widthError() {
-    return this.widthMetres === null ? "Enter a width, like 4' 6\" or 1.35 m." : null;
+    if (this.widthMetres !== null) return null;
+    return this.isCircle ? "Enter a diameter, like 4' or 1.2 m." : "Enter a width, like 4' 6\" or 1.35 m.";
   }
 
   get lengthError() {
@@ -64,7 +73,7 @@ export class BedDraftFormViewModel {
   }
 
   get isValid() {
-    return !this.nameError && !this.sunlightError && !this.widthError && !this.lengthError;
+    return !this.nameError && !this.sunlightError && !this.widthError && (this.isCircle || !this.lengthError);
   }
 
   /** Marks the form as submitted (so errors show) and returns the values when valid. */
@@ -75,7 +84,7 @@ export class BedDraftFormViewModel {
       name: this.name.trim(),
       sunlightHours: this.sunlightValue!,
       width: this.widthMetres!,
-      length: this.lengthMetres!,
+      length: this.isCircle ? this.widthMetres! : this.lengthMetres!,
     };
   }
 }

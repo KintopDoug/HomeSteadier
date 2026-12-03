@@ -14,7 +14,7 @@ export interface BedDraft {
   position: Point;
 }
 
-export type ToolId = "select" | "rectangle";
+export type ToolId = "select" | "rectangle" | "circle";
 export type DrawToolId = Exclude<ToolId, "select">;
 
 export interface DrawTool {
@@ -46,4 +46,16 @@ export const rectangleTool: DrawTool = {
   },
 };
 
-export const DRAW_TOOLS: Record<DrawToolId, DrawTool> = { rectangle: rectangleTool };
+/** Drag from the centre outward: the diameter is twice the drag distance, snapped to the unit's step. */
+export const circleTool: DrawTool = {
+  id: "circle",
+  label: "Circle",
+  fromDrag(start, end, system) {
+    const centre = snapPoint(start, system);
+    const diameter = snapToStep(2 * Math.hypot(end.x - start.x, end.y - start.y), system);
+    if (diameter < snapStepMetres(system) - EPSILON) return null;
+    return { shape: { kind: "circle", radius: diameter / 2 }, position: centre };
+  },
+};
+
+export const DRAW_TOOLS: Record<DrawToolId, DrawTool> = { rectangle: rectangleTool, circle: circleTool };
