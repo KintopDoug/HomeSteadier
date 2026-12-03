@@ -21,6 +21,8 @@ public partial class User
 
     public bool IsActive { get; set; }
 
+    public string UnitSystem { get; set; } = null!;
+
     public virtual ICollection<FarmInvitation> FarmInvitations { get; set; } = new List<FarmInvitation>();
 
     public virtual ICollection<PasswordResetToken> PasswordResetTokens { get; set; } = new List<PasswordResetToken>();

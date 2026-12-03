@@ -6,5 +6,6 @@ export interface UserResponse {
   id?: string | number;
   isActive?: boolean;
   lastName?: string;
+  unitSystem?: string;
   updatedAt?: string;
 }
