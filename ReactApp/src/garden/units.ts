@@ -19,8 +19,8 @@ export const normalizeUnitSystem = (value: string | null | undefined): UnitSyste
 /** Snap step in metres: 6 in (imperial) or 10 cm (metric). */
 export const snapStepMetres = (system: UnitSystem): number => (system === "imperial" ? 6 * METRES_PER_INCH : 0.1);
 
-/** Grid line spacing in metres: 1 ft (imperial) or 0.5 m (metric). */
-export const gridSizeMetres = (system: UnitSystem): number => (system === "imperial" ? METRES_PER_FOOT : 0.5);
+/** Grid line spacing in metres: 1 ft (imperial) or 1 m (metric). */
+export const gridSizeMetres = (system: UnitSystem): number => (system === "imperial" ? METRES_PER_FOOT : 1);
 
 /** Rounds a length in metres to the nearest snap step. */
 export const snapToStep = (metres: number, system: UnitSystem): number => {

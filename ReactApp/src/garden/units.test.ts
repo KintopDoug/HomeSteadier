@@ -66,7 +66,7 @@ describe("snap and grid", () => {
   });
   it("has a grid per system", () => {
     expect(gridSizeMetres("imperial")).toBeCloseTo(0.3048);
-    expect(gridSizeMetres("metric")).toBe(0.5);
+    expect(gridSizeMetres("metric")).toBe(1);
   });
 });
 
