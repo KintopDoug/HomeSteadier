@@ -2,7 +2,7 @@
 // No LLM involved, so a "passed" here can only come from a test that actually ran and passed.
 //
 //   node render-report.mjs --results <results.json> --test-results <dir> --plan <plan.md>
-//                          --out <dir> --base-url <url prefix evidence will be served from>
+//                          --out <dir> --base-url <https://github.com/OWNER/REPO/blob/BRANCH/... prefix>
 import fs from "node:fs";
 import path from "node:path";
 
@@ -31,7 +31,9 @@ function publishFile(srcPath, destName) {
   total += size;
   const safe = destName.replace(/[^a-zA-Z0-9._-]+/g, "-");
   fs.copyFileSync(resolved, path.join(out, "evidence", safe));
-  return { name: safe, url: `${baseUrl}/evidence/${safe}`, size };
+  // ?raw=true makes a github.com/.../blob/ link serve the file itself. Unlike raw.githubusercontent.com it
+  // works for a private repository, because the viewer's github.com sign-in applies.
+  return { name: safe, url: `${baseUrl}/evidence/${safe}?raw=true`, size };
 }
 
 // Attachment paths in results.json are absolute on the machine that ran the tests; re-root them
