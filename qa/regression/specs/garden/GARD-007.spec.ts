@@ -1,7 +1,6 @@
 // case-sha256: 0c522ad449d915ef9502dc2796993711cbe2305bcfc9f3fc7e4c12b3eba7fab9
 // Regression case GARD-007, compiled from qa/regression/cases/garden/GARD-007.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-007) and re-stamp the hash below.
-// case-sha256: x
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("GARD-007: Dragging with the Rectangle tool and saving creates a bed", async ({ page, request, shot }) => {

@@ -1,7 +1,6 @@
 // case-sha256: e1ae81dfc7ab9ac5fb8a497a3c9b71af8b4e4330b42c1f2a30aff652b4092fa1
 // Regression case GARD-009, compiled from qa/regression/cases/garden/GARD-009.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-009) and re-stamp the hash below.
-// case-sha256: x
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("GARD-009: Escape cancels a drawing in progress and an unsaved draft", async ({ page, request, shot }) => {
