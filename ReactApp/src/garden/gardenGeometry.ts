@@ -7,6 +7,8 @@
  * rectangles and circles are centred on it, polygon vertices are offsets from it.
  */
 
+import { METRES_PER_INCH } from "./units";
+
 export interface Point {
   x: number;
   y: number;
@@ -38,7 +40,6 @@ export interface BedPlacement {
   rotationDeg: number;
 }
 
-export const METRES_PER_INCH = 0.0254;
 export const PX_PER_INCH_AT_MAX_ZOOM = 40;
 /** Maximum zoom: 1 inch spans 40 px. */
 export const MAX_SCALE = PX_PER_INCH_AT_MAX_ZOOM / METRES_PER_INCH;
@@ -174,20 +175,4 @@ export const fitBounds = (
 export const zoomPercent = (scale: number) => {
   const pct = ((scale * METRES_PER_INCH) / 96) * 100;
   return pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct);
-};
-
-const NICE_STEPS_INCHES = [1, 2, 6, 12, 24, 36, 60, 120, 240, 600, 1200, 2400, 6000, 12000, 24000, 60000, 120000, 240000];
-
-/**
- * Scale bar for imperial units: picks the largest "nice" length that fits in `maxBarPx`.
- * Lengths of a foot or more are shown in feet, shorter ones in inches.
- */
-export const scaleBar = (scale: number, maxBarPx = 140): { widthPx: number; label: string } => {
-  const pxPerInch = scale * METRES_PER_INCH;
-  let inches = NICE_STEPS_INCHES[0];
-  for (const step of NICE_STEPS_INCHES) {
-    if (step * pxPerInch <= maxBarPx) inches = step;
-  }
-  const label = inches >= 12 ? `${inches / 12} ft` : `${inches} in`;
-  return { widthPx: inches * pxPerInch, label };
 };

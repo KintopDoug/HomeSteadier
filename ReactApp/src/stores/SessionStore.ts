@@ -54,6 +54,10 @@ class Session {
     localStorage.removeItem(ACTIVE_FARM_ID_STORAGE_KEY);
   }
 
+  setUnitSystem(unitSystem: string) {
+    if (this.user) this.user = { ...this.user, unitSystem };
+  }
+
   setFarms(farms: FarmResponse[]) {
     this.farms = farms;
   }

@@ -10,7 +10,11 @@ import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
 import { GardenViewModel } from "../viewModels/GardenViewModel";
 import { BedShapeElement } from "../components/Garden/BedShapeElement";
-import { scaleBar, zoomPercent } from "../garden/gardenGeometry";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
+import { zoomPercent } from "../garden/gardenGeometry";
+import type { UnitSystem } from "../garden/units";
+import { scaleBar } from "../garden/units";
 import { session } from "../stores/SessionStore";
 
 export const Garden = observer(() => {
@@ -73,7 +77,7 @@ export const Garden = observer(() => {
   };
 
   const { viewport } = viewModel;
-  const bar = scaleBar(viewport.scale);
+  const bar = scaleBar(viewport.scale, viewModel.unitSystem);
   const cursor = viewModel.isPanning ? "grabbing" : viewModel.isSpaceDown ? "grab" : "default";
 
   return (
@@ -99,6 +103,17 @@ export const Garden = observer(() => {
           <Button variant="outlined" size="small" disabled={!viewModel.canZoomToBed} onClick={viewModel.zoomToBed}>
             Zoom to bed
           </Button>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            aria-label="Units"
+            value={viewModel.unitSystem}
+            onChange={(_, value: UnitSystem | null) => value && viewModel.setUnitSystem(value)}
+            sx={{ ml: "auto" }}
+          >
+            <ToggleButton value="imperial">Imperial</ToggleButton>
+            <ToggleButton value="metric">Metric</ToggleButton>
+          </ToggleButtonGroup>
         </Stack>
         <div
           ref={canvasRef}
