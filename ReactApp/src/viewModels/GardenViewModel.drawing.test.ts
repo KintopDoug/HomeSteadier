@@ -153,3 +153,48 @@ describe("BedDraftFormViewModel", () => {
     expect(form.submit()).toBeNull();
   });
 });
+
+describe("drawing a circle", () => {
+  beforeEach(() => {
+    create.mockReset();
+    session.signIn({ token: "t", user: { id: 1, unitSystem: "metric" } });
+  });
+
+  it("drags from the centre, shows the live diameter, and saves as a circle", async () => {
+    const vm = await makeVm();
+    vm.setTool("circle");
+    vm.pointerDown(1, "mouse", 0, { x: 100, y: 100 });
+    vm.pointerMove(1, { x: 160, y: 100 });
+    expect(vm.liveDraft?.shape).toMatchObject({ kind: "circle", radius: expect.closeTo(0.6, 9) });
+    vm.pointerUp(1);
+    expect(vm.pending?.shape.kind).toBe("circle");
+    const form = new BedDraftFormViewModel(vm.pending!, "metric");
+    expect(form.isCircle).toBe(true);
+    form.setName("Round");
+    expect(form.width).toBe("1.20 m");
+    expect(form.submit()).toMatchObject({ width: 1.2 });
+    create.mockResolvedValue({ id: 9, name: "Round", shapeType: "circle", geometry: { radius: 0.6 }, positionX: 1, positionY: 1, rotationDeg: 0 });
+    expect(await vm.saveBed("Round", 6, 1.2, 1.2)).toBe(true);
+    expect(create).toHaveBeenCalledWith(5, {
+      name: "Round",
+      shapeType: "circle",
+      geometry: { radius: 0.6 },
+      sunlightHours: 6,
+      positionX: expect.closeTo(1, 9),
+      positionY: expect.closeTo(1, 9),
+      rotationDeg: 0,
+    });
+  });
+
+  it("ignores tiny drags and Esc cancels", async () => {
+    const vm = await makeVm();
+    vm.setTool("circle");
+    drag(vm, { x: 2, y: 0 });
+    expect(vm.pending).toBeNull();
+    vm.pointerDown(1, "mouse", 0, { x: 0, y: 0 });
+    vm.pointerMove(1, { x: 80, y: 0 });
+    vm.escape();
+    vm.pointerUp(1);
+    expect(vm.pending).toBeNull();
+  });
+});

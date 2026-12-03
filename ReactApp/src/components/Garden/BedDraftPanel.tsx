@@ -53,24 +53,35 @@ export const BedDraftPanel = observer(({ viewModel, draft }: { viewModel: Garden
           helperText={show ? form.sunlightError : undefined}
           slotProps={{ htmlInput: { inputMode: "decimal" } }}
         />
-        <Stack direction="row" spacing={1}>
+        {form.isCircle ? (
           <TextField
-            label="Width"
+            label="Diameter"
             size="small"
             value={form.width}
             onChange={(e) => form.setWidth(e.target.value)}
             error={show && !!form.widthError}
             helperText={show ? form.widthError : undefined}
           />
-          <TextField
-            label="Length"
-            size="small"
-            value={form.length}
-            onChange={(e) => form.setLength(e.target.value)}
-            error={show && !!form.lengthError}
-            helperText={show ? form.lengthError : undefined}
-          />
-        </Stack>
+        ) : (
+          <Stack direction="row" spacing={1}>
+            <TextField
+              label="Width"
+              size="small"
+              value={form.width}
+              onChange={(e) => form.setWidth(e.target.value)}
+              error={show && !!form.widthError}
+              helperText={show ? form.widthError : undefined}
+            />
+            <TextField
+              label="Length"
+              size="small"
+              value={form.length}
+              onChange={(e) => form.setLength(e.target.value)}
+              error={show && !!form.lengthError}
+              helperText={show ? form.lengthError : undefined}
+            />
+          </Stack>
+        )}
         <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
           <Button onClick={viewModel.cancelDrawing} disabled={viewModel.isSaving}>
             Cancel

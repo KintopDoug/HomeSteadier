@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rectangleTool } from "./drawing";
+import { circleTool, rectangleTool } from "./drawing";
 import { METRES_PER_INCH } from "./units";
 
 describe("rectangleTool", () => {
@@ -24,5 +24,28 @@ describe("rectangleTool", () => {
 
   it("keeps a drag of exactly one step", () => {
     expect(rectangleTool.fromDrag({ x: 0, y: 0 }, { x: 0.1, y: 0.1 }, "metric")).not.toBeNull();
+  });
+});
+
+describe("circleTool", () => {
+  it("makes the diameter twice the drag distance, snapped, centred on the start", () => {
+    const draft = circleTool.fromDrag({ x: 1, y: 1 }, { x: 1.53, y: 1 }, "metric")!;
+    expect(draft.shape).toEqual({ kind: "circle", radius: expect.closeTo(0.55, 9) });
+    expect(draft.position).toEqual({ x: expect.closeTo(1, 9), y: expect.closeTo(1, 9) });
+  });
+
+  it("measures along any direction", () => {
+    const draft = circleTool.fromDrag({ x: 0, y: 0 }, { x: 0.3, y: 0.4 }, "metric")!;
+    expect(draft.shape).toMatchObject({ radius: expect.closeTo(0.5, 9) });
+  });
+
+  it("ignores a drag under half a step and keeps exactly one step of diameter", () => {
+    expect(circleTool.fromDrag({ x: 0, y: 0 }, { x: 0.02, y: 0 }, "metric")).toBeNull();
+    expect(circleTool.fromDrag({ x: 0, y: 0 }, { x: 0.05, y: 0 }, "metric")).not.toBeNull();
+  });
+
+  it("snaps to 6 in steps (imperial)", () => {
+    const draft = circleTool.fromDrag({ x: 0, y: 0 }, { x: 0.3, y: 0 }, "imperial")!;
+    expect(draft.shape).toMatchObject({ radius: expect.closeTo(2 * 6 * METRES_PER_INCH, 9) });
   });
 });

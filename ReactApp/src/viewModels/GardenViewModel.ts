@@ -407,15 +407,18 @@ export class GardenViewModel {
     this.cancelDrawing();
   }
 
-  /** Save the pending draft as a bed. Resolves true when the bed was created. */
+  /**
+   * Save the pending draft as a bed. Resolves true when the bed was created. For a circle,
+   * `width` is the diameter and `length` is ignored.
+   */
   async saveBed(name: string, sunlightHours: number, width: number, length: number): Promise<boolean> {
     const draft = this.pending;
     const gardenId = this.garden?.id;
-    if (!draft || draft.shape.kind !== "rectangle" || gardenId === undefined || this.isSaving) return false;
+    if (!draft || draft.shape.kind === "polygon" || gardenId === undefined || this.isSaving) return false;
     const request: GardenBedRequest = {
       name: name.trim(),
-      shapeType: "rectangle",
-      geometry: { width, length },
+      shapeType: draft.shape.kind,
+      geometry: draft.shape.kind === "circle" ? { radius: width / 2 } : { width, length },
       sunlightHours,
       positionX: draft.position.x,
       positionY: draft.position.y,
