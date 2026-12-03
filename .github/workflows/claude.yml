@@ -162,7 +162,9 @@ jobs:
               these commands, never be hand-edited; dotnet-ef, which `dotnet gen` needs,
               ${{ steps.ef.outcome == 'success' && 'installed fine' || 'FAILED to install, so `dotnet gen` will not work: say so' }}). Generator output can include changes unrelated to your work (for
               example, the committed AuthApi.tsx may differ in route casing): revert unrelated changes with git checkout
-              and mention it. In implement.md list the exact commands you ran against the database and what they returned.
+              and mention it. If you added or edited a migration, also run `bash qa/stack.sh cli database gen` after
+              `cli database update` and commit the changed and new files under HomeSteadier.Database/Tables/.
+              In implement.md list the exact commands you ran against the database and what they returned.
             Your final message is discarded; nobody reads it.
           claude_args: >-
             --max-turns 40
