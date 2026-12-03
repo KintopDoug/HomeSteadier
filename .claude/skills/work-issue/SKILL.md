@@ -75,12 +75,14 @@ For schema or API-surface changes run the CLI against that database: `bash qa/st
 unrelated to yours (at the time of writing, the committed `AuthApi.tsx` differs from the generator in route casing):
 revert unrelated generator changes with `git checkout -- <file>` and mention it. `bash qa/stack.sh call` only talks to a local API.
 
-**Any change that adds or edits a migration** also needs `bash qa/stack.sh cli database gen`, run after `cli database update` and
-before the PR is opened. It rewrites the table snapshots in `HomeSteadier.Database/Tables/`; commit the changed and new files
-there in the same PR.
+**Any change that adds or edits a migration** also needs `bash qa/stack.sh cli database gen`, run after
+`cli database update` and before the PR is opened. It rewrites the table snapshots in `HomeSteadier.Database/Tables/`;
+commit the changed and new files there in the same PR. `database update` skips a migration the database has already
+applied, so after editing one, start from an empty database first. If you cannot, leave `Tables/` alone and say in the
+PR body that the snapshots are out of date.
 
-In the PR body's **Verification** section, name the commands you ran against the database (including `database gen` for a
-migration change) and what they returned. Write "not
+In the PR body's **Verification** section, name the commands you ran against the database (including `database gen`
+for a migration change) and what they returned. Write "not
 verified against a database" only if the stack was genuinely unavailable, and say why.
 
 ## 5. Independent review (before any PR exists)
