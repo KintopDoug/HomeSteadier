@@ -328,10 +328,16 @@ jobs:
       issues: read
       actions: read
       id-token: write
+    outputs:
+      ran: ${{ steps.ran.outputs.ran }}
+      since: ${{ steps.start.outputs.since }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # When this attempt started, so `review-verdict` only accepts a comment written by it.
+      - id: start
+        run: echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       # Deliberately NO dotnet/node setup and no build commands: this job holds the Claude token,
       # and building a PR runs its code (npm scripts, MSBuild targets). ci.yml builds PRs without
       # secrets; the reviewer reads that result instead of re-running it.
@@ -348,6 +354,43 @@ jobs:
           claude_args: >-
             --max-turns 25
             --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)"
+      # The action writes no execution file when it skips itself (a PR that changes this workflow).
+      - id: ran
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/claude-execution-output.json" ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
+      # Shows which tool calls were refused; the job log does not.
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.ran.outputs.ran == 'true'
+        with:
+          name: claude-review-transcript-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/claude-execution-output.json
+          retention-days: 14
+
+  # The reviewer can finish "successfully" without posting its summary, and `autofix` reads that as nothing
+  # to fix. Turn the run red instead. A separate job so that `qa` and `autofix`, which need `review`, still run.
+  review-verdict:
+    needs: review
+    if: always() && needs.review.result == 'success' && needs.review.outputs.ran == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      issues: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SINCE: ${{ needs.review.outputs.since }}
+        run: |
+          set -euo pipefail
+          found=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments?per_page=100" | jq -s --arg since "$SINCE"             '[(add // [])[] | select(.user.login == "claude[bot]" and .created_at >= $since and (.body | contains("**Verdict:**")))] | length')
+          if [ "$found" -eq 0 ]; then
+            echo "::error::The review job ran but posted no verdict, so this commit has not been reviewed. See the claude-review-transcript artifact."
+            exit 1
+          fi
+          echo "Review verdict posted."
 
   # Lifecycle label (#98): QA REVIEWING is on the PR's linked issue (or the PR itself, when it links none) while
   # this round's review and QA run. Set by its own tiny job, alongside `review` (same conditions), so the
