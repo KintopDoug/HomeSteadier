@@ -207,7 +207,7 @@ jobs:
                 --results "$src/app/qa/regression-out/results.json" \
                 --test-results "$src/app/qa/regression-out/test-results" \
                 --noun "regression cases" --no-plan --out "$out" \
-                --base-url "https://raw.githubusercontent.com/${REPO}/qa-evidence/regression/run-${RUN_ID}/shard-$n"
+                --base-url "https://github.com/${REPO}/blob/qa-evidence/regression/run-${RUN_ID}/shard-$n"
               read -r p f s < <(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(c.passed,c.failed,c.skipped)' "$out/counts.json")
               passed=$((passed+p)); failed=$((failed+f)); skipped=$((skipped+s))
             else

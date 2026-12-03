@@ -246,7 +246,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           mkdir -p published/evidence
-          base="https://raw.githubusercontent.com/${REPO}/qa-evidence/pr-${PR}/run-${RUN_ID}"
+          base="https://github.com/${REPO}/blob/qa-evidence/pr-${PR}/run-${RUN_ID}"
           if [ -f qa-evidence/harness/qa/results.json ]; then
             node qa/render-report.mjs \
               --results qa-evidence/harness/qa/results.json \
