@@ -47,6 +47,13 @@ marked `NOT TESTED — <reason>`; never silently drop a criterion.
 
 Read the diff and the changed React/API code first so locators and routes are real. Then:
 
+- **Check shapes and formats in the code before asserting on them**, including code the diff does not touch.
+  For an API response, read the controller action and its response DTO for the route and property names. For
+  text on screen or in an input, read the function that formats it before parsing it (a metric length field
+  holds `3.70 m`, so `Number()` on it gives `NaN`).
+- **Never default a missing field to an empty value** (no `body.items ?? []`, `?? 0` or `?? ""` on data under
+  test). Assert that it exists and has the expected type first (`expect(Array.isArray(items)).toBe(true)`);
+  otherwise a wrong endpoint or property name makes "nothing was created" pass without testing anything.
 - Imports are limited to exactly `@playwright/test` and `../fixtures` — nothing else is allowed and the
   workflow rejects the spec otherwise. No `process.env`, `fs`, `child_process`, `require`, dynamic `import()`.
 - `import { test, expect, newUser, createFarm, apiAs, loginUi } from "../fixtures";` Read `qa/fixtures.ts`
