@@ -195,8 +195,9 @@ jobs:
       GIT_CONFIG_KEY_1: core.fsmonitor
       GIT_CONFIG_VALUE_1: "false"
     steps:
-      # No persisted workflow token: Claude-written specs run in this job, and a public repo needs no credentials
-      # to fetch. Pushing happens only in the publish step, with the action's own app token.
+      # No persisted workflow token: Claude-written specs run in this job. The repository is private, so the one
+      # fetch below, which runs before any Claude step, passes the token to that command only. Pushing happens only in the
+      # publish step, with the action's own app token.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -241,7 +242,8 @@ jobs:
           git switch -q --no-track -c regression-author-work "origin/$DEFAULT_BRANCH"
           if [ -n "$open" ]; then
             num=${open%% *}; branch=${open#* }
-            git fetch -q origin "$branch"
+            git fetch -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" \
+              "+refs/heads/$branch:refs/remotes/origin/$branch"
             parent=$(git rev-parse "origin/$branch")
             mb=$(git merge-base "origin/$DEFAULT_BRANCH" "$parent")
             git diff --binary "$mb" "$parent" -- qa/regression/cases qa/regression/specs > "$AGENT/backlog.patch"
@@ -465,7 +467,9 @@ jobs:
           DRAFT: ${{ steps.guard.outputs.draft }}
         run: |
           set -uo pipefail
-          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          # Asked through the API, not git: this runs after Claude-written specs, which could have edited the local
+          # git config to redirect a URL that carries the token.
+          remote=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null) || remote=""
           if [ "$remote" != "$COMMIT" ]; then
             echo "FAILED: the backlog branch was not pushed (remote ${remote:-missing}, expected ${COMMIT:0:12})" > "$AGENT/published.txt"
             exit 0
@@ -492,7 +496,8 @@ jobs:
             gh pr ready "$num" --repo "$REPO" --undo || true
             gh pr edit "$num" --repo "$REPO" --add-label needs-human || true
           fi
-          { echo "$url"; [ -n "$note" ] && echo "$note"; } > "$AGENT/published.txt"
+          # An `if`, not `&&`: as the last command, a false test would fail the step when there is no note.
+          { echo "$url"; if [ -n "$note" ]; then echo "$note"; fi; } > "$AGENT/published.txt"
 
       # ---- report: always says something on the merged PR. The marker also tells later gates it was handled.
       - name: Report on the merged PR
