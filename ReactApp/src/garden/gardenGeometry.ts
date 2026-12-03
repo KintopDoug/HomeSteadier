@@ -176,3 +176,119 @@ export const zoomPercent = (scale: number) => {
   const pct = ((scale * METRES_PER_INCH) / 96) * 100;
   return pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct);
 };
+
+// ---- overlap ----
+
+/** Distances/areas below this (metres) count as touching, not overlapping. */
+const OVERLAP_EPSILON = 1e-9;
+
+/** World-space outline of a polygon or rectangle bed (null for a circle). */
+export const worldOutline = (bed: BedPlacement): Point[] | null =>
+  bed.shape.kind === "circle" ? null : localExtents(bed.shape).map((p) => localToWorld(p, bed));
+
+const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+/** Distance from `p` to segment `a`-`b`. */
+const distanceToSegment = (p: Point, a: Point, b: Point): number => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq === 0 ? 0 : clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq, 0, 1);
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+};
+
+/** Ray-casting point-in-polygon, for any simple polygon (convex or not). Boundary points may go either way. */
+const insidePolygon = (p: Point, poly: Point[]): boolean => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+const distanceToOutline = (p: Point, poly: Point[]): number => {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) best = Math.min(best, distanceToSegment(p, poly[i], poly[(i + 1) % poly.length]));
+  return best;
+};
+
+/** Strictly inside: in the polygon and not within epsilon of its boundary. */
+const strictlyInside = (p: Point, poly: Point[]) => insidePolygon(p, poly) && distanceToOutline(p, poly) > OVERLAP_EPSILON;
+
+/** Segments cross at a single point interior to both (touching and collinear contact do not count). */
+const properlyCross = (a: Point, b: Point, c: Point, d: Point): boolean => {
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  const eps = OVERLAP_EPSILON;
+  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+};
+
+/** A point guaranteed to lie inside a simple polygon: tries vertex-triple centroids (ears) until one is inside. */
+const interiorPoint = (poly: Point[]): Point | null => {
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const c = poly[(i + 2) % n];
+    const p = { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };
+    if (strictlyInside(p, poly)) return p;
+  }
+  return null;
+};
+
+const polygonsOverlap = (a: Point[], b: Point[]): boolean => {
+  if (a.length < 3 || b.length < 3) return false;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      if (properlyCross(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) return true;
+    }
+  }
+  // No edges cross: either disjoint, one inside the other, or the outlines coincide. Test vertices,
+  // edge midpoints and one interior point of each against the other.
+  const samples = (poly: Point[]) => [
+    ...poly,
+    ...poly.map((p, i) => ({ x: (p.x + poly[(i + 1) % poly.length].x) / 2, y: (p.y + poly[(i + 1) % poly.length].y) / 2 })),
+  ];
+  if (samples(a).some((p) => strictlyInside(p, b)) || samples(b).some((p) => strictlyInside(p, a))) return true;
+  const ia = interiorPoint(a);
+  const ib = interiorPoint(b);
+  return (ia !== null && strictlyInside(ia, b)) || (ib !== null && strictlyInside(ib, a));
+};
+
+const circlePolygonOverlap = (centre: Point, radius: number, poly: Point[]): boolean => {
+  if (poly.length < 3) return false;
+  return insidePolygon(centre, poly) || distanceToOutline(centre, poly) < radius - OVERLAP_EPSILON;
+};
+
+/**
+ * True when two beds share area. Exact for every shape pair (rectangle, circle, polygon, any
+ * rotation, convex or concave polygons): beds that only touch along an edge or at a point do not
+ * overlap.
+ */
+export const bedsOverlap = (a: BedPlacement, b: BedPlacement): boolean => {
+  const pa = worldOutline(a);
+  const pb = worldOutline(b);
+  if (a.shape.kind === "circle" && b.shape.kind === "circle") {
+    return Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) < a.shape.radius + b.shape.radius - OVERLAP_EPSILON;
+  }
+  if (a.shape.kind === "circle" && pb) return circlePolygonOverlap(a.position, a.shape.radius, pb);
+  if (b.shape.kind === "circle" && pa) return circlePolygonOverlap(b.position, b.shape.radius, pa);
+  return pa !== null && pb !== null && polygonsOverlap(pa, pb);
+};
+
+/** Wraps degrees into [0, 360). */
+export const normalizeDegrees = (deg: number): number => {
+  const r = ((deg % 360) + 360) % 360;
+  return r >= 360 - 1e-9 ? 0 : r;
+};
+
+/** Distance (metres, local space) from the bed's origin to the top of its outline, where the rotation handle sits. */
+export const topExtent = (shape: BedShape): number => {
+  if (shape.kind === "circle") return shape.radius;
+  const pts = localExtents(shape);
+  return pts.length === 0 ? 0 : Math.max(0, -Math.min(...pts.map((p) => p.y)));
+};
