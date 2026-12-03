@@ -636,8 +636,9 @@ jobs:
           if [ "${#reasons[@]}" -eq 0 ]; then
             if printf '%s' "$review_line" | grep -qi 'Verdict:\*\* approve' \
               && [ "$CI_RESULTS" = "dotnet=success react=success" ] \
-              && printf '%s' "$qa_line" | grep -qE 'PASS|NOT APPLICABLE'; then
-              set_outcome "CLAUDE DONE" "CLAUDE QA/REVIEW FAILED" 9d49f5 "Automated review and QA passed"
+              && printf '%s' "$qa_line" | grep -q 'PASS'; then
+              gh label edit "CLAUDE DONE" --description "Automated review, CI and QA passed" 2>/dev/null || true
+              set_outcome "CLAUDE DONE" "CLAUDE QA/REVIEW FAILED" 9d49f5 "Automated review, CI and QA passed"
               echo "Review approved, CI green and QA passed: CLAUDE DONE."
             fi
             echo "Nothing is failing (or there is no verdict to act on). Stopping."
@@ -651,7 +652,6 @@ jobs:
             *,needs-human,*) echo "Already labelled needs-human; leaving it to a person."; exit 0 ;;
           esac
 
-          issue=$(gh pr view "$PR" --json closingIssuesReferences --jq '.closingIssuesReferences[0].number // empty')
           target=${issue:-$PR}
           # Attempts since the newest reset (comments come back oldest first). Keep in sync with claude-fix.yml.
           used=$(gh api --paginate "repos/$GH_REPO/issues/$target/comments?per_page=100" \
