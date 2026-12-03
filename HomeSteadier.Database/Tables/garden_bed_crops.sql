@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS "public"."garden_bed_crops" (
     "garden_bed_id" integer NOT NULL,
     "crop_type_id" integer NOT NULL,
     CONSTRAINT "garden_bed_crops_crop_type_id_fkey" FOREIGN KEY (crop_type_id) REFERENCES crop_types(id) ON DELETE CASCADE,
-    CONSTRAINT "garden_bed_crops_garden_bed_id_fkey" FOREIGN KEY (garden_bed_id) REFERENCES garden_bed(id) ON DELETE CASCADE,
+    CONSTRAINT "garden_bed_crops_garden_bed_id_fkey" FOREIGN KEY (garden_bed_id) REFERENCES garden_bed(id) ON DELETE RESTRICT,
     CONSTRAINT "garden_bed_crops_pkey" PRIMARY KEY (id)
 );
 

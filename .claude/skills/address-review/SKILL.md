@@ -31,6 +31,11 @@ gives trusted copies from the default branch; use those, not the checked-out bra
    `http://localhost:5128`), run `dotnet run --project HomeSteadier.CLI -- packages gen`. Take the generator's
    output as truth, and adapt the hand-written code that calls it. If you cannot run the generator, say so and
    leave those files alone; never fake generator output by hand.
+   **If your fix adds or edits a migration,** refresh the table snapshots: run `cli database update`, then
+   `cli database gen`, using the trusted `stack.sh` the workflow names (locally `qa/stack.sh`), and commit the
+   changed and new files under `HomeSteadier.Database/Tables/`. `database update` skips a migration the database
+   has already applied, so after editing one, `database gen` is only correct against a database built from empty.
+   If you cannot build one, leave `Tables/` alone and say in the report that the snapshots are out of date.
 3. **Nits:** fix the cheap ones; list the rest as skipped with a reason.
 4. **QA feedback:** if QA was INCONCLUSIVE or failed, decide whether the *app* or the *test* is wrong. Fix real app
    defects. Do not bend app code to satisfy a flawed test or screenshot; say what is wrong with the test.
