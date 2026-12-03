@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Azure.Communication.Email;
 using Homesteadier.API.Auth;
+using Homesteadier.API.Docs;
 using Homesteadier.Services.Auth;
 using Homesteadier.Services;
 using Homesteadier.Services.Email;
@@ -43,39 +44,7 @@ builder.Services.AddControllers().AddJsonOptions(options =>
     // reference cycles that System.Text.Json can't serialize by default.
     options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
 });
-builder.Services.AddOpenApi(options =>
-{
-    // Set OperationId to the controller action name (e.g. "Register", "GetAll") so
-    // codegen tools (see HomeSteadier.CLI's 'packages gen') can name generated
-    // client methods after the actual C# action rather than guessing from the route.
-    options.AddOperationTransformer((operation, context, _) =>
-    {
-        if (context.Description.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor controllerActionDescriptor)
-        {
-            operation.OperationId = controllerActionDescriptor.ActionName;
-        }
-
-        return Task.CompletedTask;
-    });
-});
-builder.Services.AddSwaggerGen(options =>
-{
-    // Enable the "Authorize" button so JWT-protected endpoints can be tested from Swagger UI.
-    options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
-    {
-        Name = "Authorization",
-        Type = Microsoft.OpenApi.SecuritySchemeType.Http,
-        Scheme = "bearer",
-        BearerFormat = "JWT",
-        In = Microsoft.OpenApi.ParameterLocation.Header,
-        Description = "Paste the JWT returned by /api/auth/login (no \"Bearer \" prefix needed).",
-    });
-
-    options.AddSecurityRequirement(document => new Microsoft.OpenApi.OpenApiSecurityRequirement
-    {
-        [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", document)] = new List<string>(),
-    });
-});
+builder.AddApiDocumentation();
 
 // Configure DbContext and repositories
 var connectionString = BuildConnectionString(builder.Configuration);
@@ -278,15 +247,7 @@ forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Homesteadier API v1");
-    });
-}
+app.UseApiDocumentation();
 
 // CORS must run before HTTPS redirection: a request arriving on the HTTP port would
 // otherwise get a 307 with no CORS headers, and browsers refuse to follow redirects on a
