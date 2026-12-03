@@ -1,7 +1,6 @@
 // case-sha256: a86294e00cd41c37caa4be2d19777f16ba2e5e859de7b7e479fa0474922d3aca
 // Regression case GARD-011, compiled from qa/regression/cases/garden/GARD-011.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-011) and re-stamp the hash below.
-// case-sha256: x
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("GARD-011: A drag smaller than one snap step draws nothing", async ({ page, request, shot }) => {
