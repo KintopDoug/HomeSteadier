@@ -20,8 +20,10 @@ gh pr diff <n>
 - Find the linked issue (`Closes #n`) and read it: `gh issue view <n> --comments`.
 - Read `CLAUDE.md` and `.claude/review-checklist.md`; apply the checklist to `gh pr diff` output.
 - Read changed files in full where the diff is not enough.
-- Look at CI: `statusCheckRollup` should show the `dotnet` and `react` jobs from `ci.yml`. A red or
-  missing check is itself a finding; if still pending, say the verdict is provisional. Do **not** build
+- Look at CI, the `dotnet` and `react` jobs from `ci.yml`. In the GitHub workflow your prompt gives their
+  results; use those. Run by hand, read `statusCheckRollup`. Always report both. **Never approve while either
+  has failed or timed out:** the verdict is `changes requested`. A missing check is itself a finding; if one is
+  still pending or unknown, say the verdict is provisional. Do **not** build
   or run the PR's code yourself (this job holds secrets; `ci.yml` is the trusted build). If the PR
   claims something CI does not cover, list it under "unverified".
 - If the PR has no linked issue, say so as a finding.
