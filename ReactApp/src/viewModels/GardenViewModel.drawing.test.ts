@@ -105,6 +105,20 @@ describe("drawing a rectangle", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores Esc while a save is in flight, so the draft is not lost mid-save", async () => {
+    const vm = await makeVm();
+    vm.setTool("rectangle");
+    drag(vm, { x: 200, y: 100 });
+    let resolve!: (v: Awaited<ReturnType<typeof GardenApi.createBedAsync>>) => void;
+    create.mockReturnValue(new Promise((r) => (resolve = r)));
+    const saving = vm.saveBed("Herbs", 6, 2, 1);
+    vm.escape();
+    expect(vm.pending).not.toBeNull();
+    resolve({ id: 9, name: "Herbs", shapeType: "rectangle", geometry: { width: 2, length: 1 }, positionX: 1, positionY: 0.5, rotationDeg: 0 });
+    expect(await saving).toBe(true);
+    expect(vm.pending).toBeNull();
+  });
+
   it("keeps the draft and shows the error when saving fails", async () => {
     const vm = await makeVm();
     vm.setTool("rectangle");
