@@ -349,22 +349,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -uo pipefail
           query='[.check_runs[] | select(.app.slug == "github-actions")] as $runs | ["dotnet", "react"]
             | map(. as $n | ($runs | map(select(.name == $n)) | sort_by(.id) | last) as $r
               | "\($n)=\(if $r == null then "missing" elif $r.status != "completed" then "pending" else $r.conclusion end)")
             | join(" ")'
+          results="dotnet=unknown react=unknown"
           while :; do
-            results=$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" --jq "$query") || results="dotnet=missing react=missing"
+            # An API error keeps the last answer and is retried.
+            if latest=$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" --jq "$query"); then results=$latest; fi
             case "$results" in
-              *=pending*) limit=1500 ;; # still running: wait up to 25 minutes
+              *=pending* | *=unknown*) limit=1500 ;; # still running: wait up to 25 minutes
               *=missing*) limit=180 ;;  # not started yet, or this PR has no CI (it does not target main)
               *) break ;;
             esac
             [ "$SECONDS" -lt "$limit" ] || break
             sleep 20
           done
+          # A job that hits its time limit concludes as `cancelled`. So does one superseded by a newer push, so it
+          # only counts as a failure while this commit is still the PR's head.
+          if [[ "$results" == *=cancelled* ]]; then
+            head=$(gh api "repos/$GH_REPO/pulls/$PR" --jq .head.sha) || head=""
+            if [ "$head" = "$SHA" ]; then results=${results//=cancelled/=failure}; fi
+          fi
           echo "CI results for $SHA: $results"
           echo "results=$results" >> "$GITHUB_OUTPUT"
       # Deliberately NO dotnet/node setup and no build commands: this job holds the Claude token,
@@ -590,8 +599,8 @@ jobs:
           echo "CI results:     ${CI_RESULTS:-<unknown>}"
 
           reasons=()
-          # A failed CI check counts like "changes requested", whatever the reviewer said. `cancelled` is left
-          # alone: it means a newer push superseded this commit.
+          # A failed CI check counts like "changes requested", whatever the reviewer said. A `cancelled` left here
+          # means a newer push superseded this commit (the review job turns any other into `failure`).
           ci_failed=$(printf '%s\n' $CI_RESULTS | grep -E '=(failure|timed_out)$' | cut -d= -f1 | paste -sd, - || true)
           if [ -n "$ci_failed" ]; then
             reasons+=("CI failed: $ci_failed")
