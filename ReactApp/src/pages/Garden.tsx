@@ -14,7 +14,9 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
-import { scaleBar } from "../garden/units";
+import { formatLength, scaleBar } from "../garden/units";
+import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
+import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
 
@@ -55,6 +57,7 @@ export const Garden = observer(() => {
     const isTyping = (t: EventTarget | null) =>
       t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(t.tagName));
     const down = (e: KeyboardEvent) => {
+      if (e.key === "Escape") viewModel.escape();
       if (e.code === "Space" && !isTyping(e.target)) {
         e.preventDefault();
         viewModel.setSpaceDown(true);
@@ -81,7 +84,15 @@ export const Garden = observer(() => {
 
   const { viewport } = viewModel;
   const bar = scaleBar(viewport.scale, session.unitSystem);
-  const cursor = viewModel.isPanning ? "grabbing" : viewModel.isSpaceDown ? "grab" : "default";
+  const cursor = viewModel.isPanning
+    ? "grabbing"
+    : viewModel.isSpaceDown
+      ? "grab"
+      : viewModel.tool !== "select"
+        ? "crosshair"
+        : "default";
+  const preview = viewModel.liveDraft ?? viewModel.pending;
+  const previewShape = preview?.shape.kind === "rectangle" ? preview.shape : null;
 
   return (
     <div className="garden-page" style={{ width: "100%", maxWidth: 1200 }}>
@@ -107,6 +118,20 @@ export const Garden = observer(() => {
           <Button variant="outlined" size="small" disabled={!viewModel.canZoomToBed} onClick={viewModel.zoomToBed}>
             Zoom to bed
           </Button>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            aria-label="Tool"
+            value={viewModel.tool}
+            onChange={(_, value: ToolId | null) => value && viewModel.setTool(value)}
+          >
+            <ToggleButton value="select">Select</ToggleButton>
+            {Object.values(DRAW_TOOLS).map((t) => (
+              <ToggleButton key={t.id} value={t.id}>
+                {t.label}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -148,7 +173,7 @@ export const Garden = observer(() => {
           }}
           onPointerMove={(e) => viewModel.pointerMove(e.pointerId, localPoint(e))}
           onPointerUp={(e) => viewModel.pointerUp(e.pointerId)}
-          onPointerCancel={(e) => viewModel.pointerUp(e.pointerId)}
+          onPointerCancel={(e) => viewModel.pointerUp(e.pointerId, true)}
           onAuxClick={(e) => e.preventDefault()}
         >
           <svg width="100%" height="100%" role="img" aria-label="Garden beds" style={{ display: "block" }}>
@@ -180,7 +205,36 @@ export const Garden = observer(() => {
                   </g>
                 );
               })}
+              {previewShape && preview && (
+                <rect
+                  data-testid="bed-draft-preview"
+                  x={preview.position.x - previewShape.width / 2}
+                  y={preview.position.y - previewShape.length / 2}
+                  width={previewShape.width}
+                  height={previewShape.length}
+                  fill="#6b7f4b"
+                  fillOpacity={0.35}
+                  stroke="#3f4d2b"
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              )}
             </g>
+            {previewShape && preview && viewModel.drawing && (
+              <text
+                data-testid="bed-draft-size"
+                x={preview.position.x * viewport.scale + viewport.offsetX}
+                y={(preview.position.y - previewShape.length / 2) * viewport.scale + viewport.offsetY - 8}
+                textAnchor="middle"
+                fontSize={13}
+                fill="#1f2a12"
+                pointerEvents="none"
+              >
+                {formatLength(previewShape.width, session.unitSystem)} × {formatLength(previewShape.length, session.unitSystem)}
+              </text>
+            )}
             {viewModel.beds.map((bed) => (
               <text
                 key={bed.id}
@@ -201,7 +255,8 @@ export const Garden = observer(() => {
               <CircularProgress aria-label="Loading garden" />
             </div>
           )}
-          {viewModel.isEmpty && (
+          {viewModel.pending && <BedDraftPanel viewModel={viewModel} draft={viewModel.pending} />}
+          {viewModel.isEmpty && !viewModel.pending && !viewModel.drawing && (
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
               <Typography color="text.secondary" data-testid="garden-empty">
                 This garden has no beds yet. Draw your first bed to get started.
@@ -217,7 +272,7 @@ export const Garden = observer(() => {
           </div>
         </div>
         <Typography variant="caption" color="text.secondary">
-          Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Rectangle and drag to draw a bed; Esc cancels. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>
