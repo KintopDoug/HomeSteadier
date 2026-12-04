@@ -18,6 +18,7 @@ import type { UnitSystem } from "../garden/units";
 import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
 import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
+import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
@@ -67,6 +68,7 @@ export const Garden = observer(() => {
       : null;
   const preview = viewModel.liveDraft ?? viewModel.pending;
   const previewShape = preview?.shape.kind === "rectangle" || preview?.shape.kind === "circle" ? preview.shape : null;
+  const polygonPreviewShape = preview?.shape.kind === "polygon" ? preview.shape : null;
   const previewHalfHeight = previewShape ? (previewShape.kind === "circle" ? previewShape.radius : previewShape.length / 2) : 0;
 
   return (
@@ -106,6 +108,7 @@ export const Garden = observer(() => {
                 {t.label}
               </ToggleButton>
             ))}
+            <ToggleButton value="polygon">Polygon</ToggleButton>
           </ToggleButtonGroup>
           <ToggleButtonGroup
             exclusive
@@ -181,6 +184,20 @@ export const Garden = observer(() => {
                   </g>
                 );
               })}
+              {polygonPreviewShape && preview && (
+                <polygon
+                  data-testid="bed-draft-preview"
+                  transform={`translate(${preview.position.x} ${preview.position.y})`}
+                  points={polygonPreviewShape.vertices.map((v) => `${v.x},${v.y}`).join(" ")}
+                  fill="#6b7f4b"
+                  fillOpacity={0.35}
+                  stroke="#3f4d2b"
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              )}
               {previewShape && preview && (
                 (() => {
                   const common = {
@@ -222,6 +239,7 @@ export const Garden = observer(() => {
                   : `${formatLength(previewShape.width, session.unitSystem)} × ${formatLength(previewShape.length, session.unitSystem)}`}
               </text>
             )}
+            <PolygonDraftOverlay viewModel={viewModel} />
             {handle && (
               <g data-testid="bed-rotate-handle" style={{ cursor: "grab" }}>
                 <line
@@ -283,8 +301,13 @@ export const Garden = observer(() => {
             <div>{bar.label}</div>
           </div>
         </div>
+        {viewModel.polygonRefusal && (
+          <Alert severity="warning" data-testid="polygon-refusal">
+            {viewModel.polygonRefusal}
+          </Alert>
+        )}
         <Typography variant="caption" color="text.secondary">
-          Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>

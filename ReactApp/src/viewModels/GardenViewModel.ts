@@ -22,6 +22,15 @@ import {
   type Viewport,
 } from "../garden/gardenGeometry";
 import { DRAW_TOOLS, type BedDraft, type ToolId } from "../garden/drawing";
+import {
+  MAX_POLYGON_VERTICES,
+  MIN_POLYGON_VERTICES,
+  canAddVertex,
+  canClose,
+  nextPolygonPoint,
+  polygonDraft,
+  selfIntersects,
+} from "../garden/polygonDraw";
 import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import { session } from "../stores/SessionStore";
 
@@ -43,6 +52,10 @@ export type BedSaveStatus = "idle" | "saving" | "saved" | "error";
 
 /** Rotation snaps to this many degrees unless Shift is held. */
 export const ROTATION_STEP_DEG = 15;
+/** A click within this many px of the first corner closes the polygon. */
+export const POLYGON_CLOSE_RADIUS_PX = 10;
+/** A press that moves more than this many px is a drag, not a click. */
+const TAP_SLOP_PX = 5;
 /** Distance (px) from the top of a bed to its rotation handle. */
 export const ROTATION_HANDLE_OFFSET_PX = 28;
 
@@ -154,6 +167,13 @@ export class GardenViewModel {
   tool: ToolId = "select";
   /** The drag in progress, in world metres. */
   drawing: { start: Point; end: Point } | null = null;
+  /** Corners placed so far by the Polygon tool, in world metres. */
+  polygonVertices: Point[] = [];
+  /** Where the pointer is while drawing a polygon, and whether Shift is held. */
+  polygonCursor: Point | null = null;
+  polygonShift = false;
+  /** Why the last click was refused, until the next valid move or click. */
+  polygonRefusal: string | null = null;
   /** A finished drawing waiting for a name in the panel. */
   pending: BedDraft | null = null;
   isSaving = false;
@@ -175,6 +195,7 @@ export class GardenViewModel {
   private pinch: { distance: number; center: Point } | null = null;
   private panPointerId: number | null = null;
   private drawPointerId: number | null = null;
+  private tap: { pointerId: number; start: Point; touch: boolean; moved: boolean } | null = null;
 
   constructor(farmId: string | number | undefined) {
     this.farmId = farmId === undefined ? undefined : Number(farmId);
@@ -263,7 +284,7 @@ export class GardenViewModel {
   /** Pointer down on a bed, with any tool: selects it and starts a move (the tool is left unchanged). */
   beginMove(bedId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
     const bed = this.beds.find((b) => b.id === bedId);
-    if (!bed || this.pending || this.isSpaceDown || button !== 0) return;
+    if (!bed || this.pending || this.isSpaceDown || button !== 0 || this.polygonVertices.length > 0) return;
     if (pointerType === "touch" && this.pointers.size > 0) return;
     this.selectedBedId = bedId;
     this.interaction = {
@@ -403,7 +424,7 @@ export class GardenViewModel {
 
   /** The draft for the drag in progress (null while the drag is under one snap step). */
   get liveDraft(): BedDraft | null {
-    if (!this.drawing || this.tool === "select") return null;
+    if (!this.drawing || this.tool === "select" || this.tool === "polygon") return null;
     return DRAW_TOOLS[this.tool].fromDrag(this.drawing.start, this.drawing.end, this.unitSystem);
   }
 
@@ -412,7 +433,82 @@ export class GardenViewModel {
     this.tool = tool;
   }
 
+  /**
+   * The next polygon corner if the pointer were clicked now: snapped, with the length of the edge it makes and whether it
+   * would close the shape. `valid` is false when the corner is refused (edges would cross, too many corners).
+   */
+  get polygonPreview(): { point: Point; length: number; closing: boolean; valid: boolean } | null {
+    const placed = this.polygonVertices;
+    if (this.tool !== "polygon" || placed.length === 0 || !this.polygonCursor) return null;
+    const last = placed[placed.length - 1];
+    const first = placed[0];
+    const nearFirst =
+      placed.length >= MIN_POLYGON_VERTICES &&
+      Math.hypot(this.polygonCursor.x - first.x, this.polygonCursor.y - first.y) * this.viewport.scale <= POLYGON_CLOSE_RADIUS_PX;
+    const point = nearFirst ? first : nextPolygonPoint(placed, this.polygonCursor, this.polygonShift, this.unitSystem);
+    return {
+      point,
+      length: Math.hypot(point.x - last.x, point.y - last.y),
+      closing: nearFirst,
+      valid: nearFirst ? canClose(placed) : canAddVertex(placed, point),
+    };
+  }
+
+  private polygonRefusalReason(closing: boolean): string {
+    if (closing) return "Closing here would make the edges cross.";
+    if (this.polygonVertices.length >= MAX_POLYGON_VERTICES) return `A polygon can have at most ${MAX_POLYGON_VERTICES} corners. Press Enter to finish it.`;
+    return "That corner would make the edges cross.";
+  }
+
+  private polygonTap(world: Point) {
+    this.polygonCursor = world;
+    if (this.polygonVertices.length === 0) {
+      this.polygonVertices = [nextPolygonPoint([], world, false, this.unitSystem)];
+      this.polygonRefusal = null;
+      return;
+    }
+    const preview = this.polygonPreview;
+    if (!preview) return;
+    if (!preview.valid) {
+      this.polygonRefusal = this.polygonRefusalReason(preview.closing);
+    } else if (preview.closing) {
+      this.closePolygon();
+    } else {
+      this.polygonVertices.push(preview.point);
+      this.polygonRefusal = null;
+    }
+  }
+
+  /** Enter (or clicking the first corner): finishes the outline and opens the save panel. */
+  closePolygon() {
+    if (this.polygonVertices.length === 0) return;
+    if (this.polygonVertices.length < MIN_POLYGON_VERTICES) {
+      this.polygonRefusal = `A polygon needs at least ${MIN_POLYGON_VERTICES} corners.`;
+      return;
+    }
+    if (!canClose(this.polygonVertices)) {
+      this.polygonRefusal = this.polygonRefusalReason(true);
+      return;
+    }
+    this.pending = polygonDraft(this.polygonVertices);
+    this.clearPolygon();
+  }
+
+  /** Backspace: removes the last corner. */
+  removeLastVertex() {
+    this.polygonVertices.pop();
+    this.polygonRefusal = null;
+  }
+
+  private clearPolygon() {
+    this.polygonVertices = [];
+    this.polygonCursor = null;
+    this.polygonRefusal = null;
+    this.tap = null;
+  }
+
   cancelDrawing() {
+    this.clearPolygon();
     this.drawing = null;
     this.drawPointerId = null;
     this.pending = null;
@@ -431,16 +527,20 @@ export class GardenViewModel {
 
   /**
    * Save the pending draft as a bed. Resolves true when the bed was created. For a circle,
-   * `width` is the diameter and `length` is ignored.
+   * `width` is the diameter and `length` is ignored; for a polygon both are ignored.
    */
   async saveBed(name: string, sunlightHours: number, width: number, length: number): Promise<boolean> {
     const draft = this.pending;
     const gardenId = this.garden?.id;
-    if (!draft || draft.shape.kind === "polygon" || gardenId === undefined || this.isSaving) return false;
+    if (!draft || gardenId === undefined || this.isSaving) return false;
+    if (draft.shape.kind === "polygon" && selfIntersects(draft.shape.vertices)) {
+      this.saveError = "The edges of this polygon cross. Cancel and draw it again.";
+      return false;
+    }
     const request: GardenBedRequest = {
       name: name.trim(),
       shapeType: draft.shape.kind,
-      geometry: draft.shape.kind === "circle" ? { radius: width / 2 } : { width, length },
+      geometry: draft.shape.kind === "polygon" ? toGeometry(draft.shape) : draft.shape.kind === "circle" ? { radius: width / 2 } : { width, length },
       sunlightHours,
       positionX: draft.position.x,
       positionY: draft.position.y,
@@ -540,6 +640,16 @@ export class GardenViewModel {
    */
   handleKey(input: KeyInput): boolean {
     if (input.key === "Escape") this.escape();
+    if (this.tool === "polygon" && this.polygonVertices.length > 0 && !input.altKey && !input.ctrlKey && !input.metaKey) {
+      if (input.key === "Backspace" && !input.editing) {
+        this.removeLastVertex();
+        return true;
+      }
+      if (input.key === "Enter" && !input.typing) {
+        this.closePolygon();
+        return true;
+      }
+    }
     const arrow = ARROWS[input.key];
     if (arrow && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && this.nudge(arrow[0], arrow[1])) {
       return true;
@@ -562,10 +672,14 @@ export class GardenViewModel {
     this.pointers.set(id, pos);
     if (pointerType === "touch") {
       if (this.pointers.size === 2) {
+        this.tap = null;
         if (this.drawing) this.cancelDrawing();
         if (this.interaction) this.finishInteraction(true);
         this.startPinch();
         return true;
+      }
+      if (this.tool === "polygon" && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
+        this.tap = { pointerId: id, start: pos, touch: true, moved: false };
       }
       return false;
     }
@@ -573,6 +687,10 @@ export class GardenViewModel {
     if (button === 1 || (button === 0 && this.isSpaceDown)) {
       this.panPointerId = id;
       this.isPanning = true;
+      return true;
+    }
+    if (button === 0 && this.tool === "polygon" && !this.pending && this.pointers.size === 1) {
+      this.tap = { pointerId: id, start: pos, touch: false, moved: false };
       return true;
     }
     if (button === 0 && this.tool !== "select" && !this.pending && this.pointers.size === 1) {
@@ -585,6 +703,15 @@ export class GardenViewModel {
   }
 
   pointerMove(id: number, pos: Point, shift = false) {
+    if (this.tool === "polygon" && !this.pending && this.polygonVertices.length > 0) {
+      this.polygonCursor = screenToWorld(pos, this.viewport);
+      this.polygonShift = shift;
+    } else {
+      this.polygonShift = shift;
+    }
+    if (this.tap?.pointerId === id && Math.hypot(pos.x - this.tap.start.x, pos.y - this.tap.start.y) > TAP_SLOP_PX) {
+      this.tap.moved = true;
+    }
     const prev = this.pointers.get(id);
     if (!prev) return;
     this.pointers.set(id, pos);
@@ -609,6 +736,15 @@ export class GardenViewModel {
 
   pointerUp(id: number, cancelled = false) {
     this.pointers.delete(id);
+    const tap = this.tap;
+    if (tap?.pointerId === id) {
+      this.tap = null;
+      if (!cancelled && !tap.moved && this.tool === "polygon" && !this.pending) {
+        this.polygonTap(screenToWorld(tap.start, this.viewport));
+        // A finger leaves no hover position behind, so the live edge would sit on the corner just placed.
+        if (tap.touch) this.polygonCursor = null;
+      }
+    }
     if (this.interaction?.pointerId === id) this.finishInteraction(cancelled);
     if (this.drawPointerId === id) {
       const draft = cancelled ? null : this.liveDraft;

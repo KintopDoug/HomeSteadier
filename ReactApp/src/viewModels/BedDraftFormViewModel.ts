@@ -12,10 +12,13 @@ export class BedDraftFormViewModel {
   readonly unitSystem: UnitSystem;
   /** A circle has one size field, the diameter, held in `width`. */
   readonly isCircle: boolean;
+  /** A polygon is sized by its corners, so it has no size fields. */
+  readonly isPolygon: boolean;
 
   constructor(draft: BedDraft, unitSystem: UnitSystem) {
     this.unitSystem = unitSystem;
     this.isCircle = draft.shape.kind === "circle";
+    this.isPolygon = draft.shape.kind === "polygon";
     this.width =
       draft.shape.kind === "rectangle"
         ? formatLength(draft.shape.width, unitSystem)
@@ -73,7 +76,7 @@ export class BedDraftFormViewModel {
   }
 
   get isValid() {
-    return !this.nameError && !this.sunlightError && !this.widthError && (this.isCircle || !this.lengthError);
+    return !this.nameError && !this.sunlightError && (this.isPolygon || (!this.widthError && (this.isCircle || !this.lengthError)));
   }
 
   /** Marks the form as submitted (so errors show) and returns the values when valid. */
@@ -83,8 +86,8 @@ export class BedDraftFormViewModel {
     return {
       name: this.name.trim(),
       sunlightHours: this.sunlightValue!,
-      width: this.widthMetres!,
-      length: this.isCircle ? this.widthMetres! : this.lengthMetres!,
+      width: this.isPolygon ? 0 : this.widthMetres!,
+      length: this.isPolygon ? 0 : this.isCircle ? this.widthMetres! : this.lengthMetres!,
     };
   }
 }
