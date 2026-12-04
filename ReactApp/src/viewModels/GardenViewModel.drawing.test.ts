@@ -135,12 +135,31 @@ describe("BedDraftFormViewModel", () => {
 
   it("prefills the size in the active unit and requires a name", () => {
     const form = new BedDraftFormViewModel(draft, "metric");
+    form.setName("");
     expect(form.width).toBe("1.50 m");
     expect(form.length).toBe("0.80 m");
     expect(form.submit()).toBeNull();
     expect(form.nameError).toBeTruthy();
     form.setName(" Beans ");
     expect(form.submit()).toMatchObject({ name: "Beans", sunlightHours: 6, width: 1.5, length: 0.8 });
+  });
+
+  it("prefills Bed #N above the highest numbered bed, ignoring other names", () => {
+    expect(new BedDraftFormViewModel(draft, "metric", ["Bed #1", "Bed #3", "Herbs", "Bed #x"]).name).toBe("Bed #4");
+  });
+
+  it("defaults to Bed #1 when no bed has a numbered name", () => {
+    expect(new BedDraftFormViewModel(draft, "metric", ["Herbs"]).name).toBe("Bed #1");
+    expect(new BedDraftFormViewModel(draft, "metric").name).toBe("Bed #1");
+  });
+
+  it("saves the default name without an edit, and requires a name once cleared", () => {
+    const form = new BedDraftFormViewModel(draft, "metric", ["Bed #1"]);
+    expect(form.nameError).toBeNull();
+    expect(form.submit()).toMatchObject({ name: "Bed #2" });
+    form.setName("");
+    expect(form.nameError).toBe("Name is required.");
+    expect(form.submit()).toBeNull();
   });
 
   it("rejects bad sizes and sunlight", () => {
