@@ -4,6 +4,8 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
@@ -22,6 +24,7 @@ import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
+import { handleKey } from "../garden/shapeEdit";
 import { useGardenCanvas } from "../garden/useGardenCanvas";
 
 export const Garden = observer(() => {
@@ -38,7 +41,7 @@ export const Garden = observer(() => {
 
   useGardenCanvas(viewModel, canvasRef);
 
-  const localPoint = (e: React.PointerEvent) => {
+  const localPoint = (e: React.MouseEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
@@ -179,6 +182,9 @@ export const Garden = observer(() => {
                       e.stopPropagation();
                       viewModel.selectBed(bed.id);
                     }}
+                    onDoubleClick={(e) => {
+                      if (bed.id === viewModel.selectedBedId && viewModel.addVertexAt(localPoint(e))) e.stopPropagation();
+                    }}
                   >
                     <BedShapeElement bed={bed} selected={selected} overlapping={viewModel.overlappingBedIds.has(bed.id)} />
                   </g>
@@ -264,6 +270,35 @@ export const Garden = observer(() => {
                 />
               </g>
             )}
+            {!viewModel.pending &&
+              viewModel.shapeHandles.map(({ id, world }) => {
+                const at = worldToScreen(world, viewport);
+                const vertex = id.kind === "vertex";
+                const selected = vertex && id.index === viewModel.selectedVertex;
+                return (
+                  <rect
+                    key={handleKey(id)}
+                    data-testid={`bed-handle-${handleKey(id).replace(/:/g, "-")}`}
+                    x={at.x - 6}
+                    y={at.y - 6}
+                    width={12}
+                    height={12}
+                    rx={vertex || id.kind === "radius" ? 6 : 1}
+                    fill={selected ? "#d9a441" : "#fff"}
+                    stroke="#3f4d2b"
+                    strokeWidth={2}
+                    role="button"
+                    aria-label={vertex ? `Corner ${id.index + 1}` : id.kind === "radius" ? "Resize radius" : "Resize bed"}
+                    style={{ cursor: "pointer" }}
+                    onPointerDown={(e) => viewModel.beginHandle(id, e.pointerId, e.button)}
+                    onContextMenu={(e) => {
+                      if (!vertex) return;
+                      e.preventDefault();
+                      viewModel.openVertexMenu(id.index, e.clientX, e.clientY);
+                    }}
+                  />
+                );
+              })}
             {viewModel.beds.map((bed) => (
               <text
                 key={bed.id}
@@ -301,13 +336,21 @@ export const Garden = observer(() => {
             <div>{bar.label}</div>
           </div>
         </div>
+        <Menu
+          open={viewModel.vertexMenu !== null}
+          onClose={viewModel.closeVertexMenu}
+          anchorReference="anchorPosition"
+          anchorPosition={viewModel.vertexMenu ? { top: viewModel.vertexMenu.y, left: viewModel.vertexMenu.x } : undefined}
+        >
+          <MenuItem onClick={() => viewModel.removeVertex(viewModel.vertexMenu?.index ?? null)}>Remove corner</MenuItem>
+        </Menu>
         {viewModel.polygonRefusal && (
           <Alert severity="warning" data-testid="polygon-refusal">
             {viewModel.polygonRefusal}
           </Alert>
         )}
         <Typography variant="caption" color="text.secondary">
-          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>

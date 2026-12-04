@@ -19,6 +19,7 @@ import {
   type BedShape,
   type Point,
   screenToWorld,
+  worldToLocal,
   type Viewport,
 } from "../garden/gardenGeometry";
 import { DRAW_TOOLS, type BedDraft, type ToolId } from "../garden/drawing";
@@ -32,6 +33,15 @@ import {
   selfIntersects,
 } from "../garden/polygonDraw";
 import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
+import {
+  MAX_DIMENSION_M,
+  dragHandle,
+  insertVertex,
+  nearestEdge,
+  removeVertexAt,
+  shapeHandles,
+  type HandleId,
+} from "../garden/shapeEdit";
 import { session } from "../stores/SessionStore";
 
 export interface GardenBed {
@@ -41,11 +51,24 @@ export interface GardenBed {
   placement: BedPlacement;
 }
 
-/** One committed move or rotation, kept so that undo (#85) can reverse it. */
+/** The editable, non-geometric details of a bed. */
+export interface BedDetails {
+  name: string;
+  sunlightHours: number;
+}
+
+/** One committed move, rotation, reshape or detail edit, kept so that undo (#85) can reverse it. */
 export interface BedChange {
   bedId: number;
   before: BedPlacement;
   after: BedPlacement;
+  beforeDetails: BedDetails;
+  afterDetails: BedDetails;
+}
+
+/** A bed that was deleted, kept so that undo (#85) can bring it back. */
+export interface BedDeletion {
+  bed: GardenBed;
 }
 
 export type BedSaveStatus = "idle" | "saving" | "saved" | "error";
@@ -74,7 +97,10 @@ const clonePlacement = (p: BedPlacement): BedPlacement => ({
 const samePlacement = (a: BedPlacement, b: BedPlacement) =>
   Math.abs(a.position.x - b.position.x) < 1e-9 &&
   Math.abs(a.position.y - b.position.y) < 1e-9 &&
-  Math.abs(a.rotationDeg - b.rotationDeg) < 1e-9;
+  Math.abs(a.rotationDeg - b.rotationDeg) < 1e-9 &&
+  JSON.stringify(a.shape) === JSON.stringify(b.shape);
+
+const detailsOf = (bed: GardenBed): BedDetails => ({ name: bed.name, sunlightHours: bed.sunlightHours });
 
 const toGeometry = (shape: BedShape): GardenBedRequest["geometry"] => {
   switch (shape.kind) {
@@ -89,7 +115,11 @@ const toGeometry = (shape: BedShape): GardenBedRequest["geometry"] => {
 
 type Interaction =
   | { kind: "move"; bedId: number; pointerId: number; grab: Point; before: BedPlacement }
-  | { kind: "rotate"; bedId: number; pointerId: number; before: BedPlacement };
+  | { kind: "rotate"; bedId: number; pointerId: number; before: BedPlacement }
+  | { kind: "handle"; bedId: number; pointerId: number; handle: HandleId; before: BedPlacement };
+
+/** A click within this many px of a polygon edge counts as on the edge. */
+const EDGE_HIT_PX = 8;
 
 const toShape = (bed: GardenBedResponse): BedShape | null => {
   const g = bed.geometry;
@@ -184,9 +214,22 @@ export class GardenViewModel {
   bedSaveError: string | null = null;
   /** Every committed move/rotation, oldest first. Undo (#85) reads this. */
   changes: BedChange[] = [];
+  /** Every deleted bed, oldest first. Undo (#85) reads this. */
+  deletions: BedDeletion[] = [];
+
+  /** The selected polygon corner, for Delete and the context menu. */
+  selectedVertex: number | null = null;
+  vertexMenu: { index: number; x: number; y: number } | null = null;
+  /** Why the last reshape was refused, until the next edit or selection. */
+  editRefusal: string | null = null;
+  confirmingDelete = false;
+  isDeleting = false;
+  deleteError: string | null = null;
 
   private interaction: Interaction | null = null;
   private lastSaved = new Map<number, BedPlacement>();
+  private lastSavedDetails = new Map<number, BedDetails>();
+  private unsavedDetails = new Map<number, BedDetails>();
   private inFlight = new Set<number>();
   private dirty = new Set<number>();
   private unsaved = new Map<number, BedPlacement>();
@@ -226,6 +269,7 @@ export class GardenViewModel {
         this.garden = garden;
         this.beds = beds.map(toGardenBed).filter((b): b is GardenBed => b !== null);
         this.lastSaved = new Map(this.beds.map((b) => [b.id, clonePlacement(b.placement)]));
+        this.lastSavedDetails = new Map(this.beds.map((b) => [b.id, detailsOf(b)]));
       });
     } catch (error) {
       runInAction(() => {
@@ -241,7 +285,12 @@ export class GardenViewModel {
 
   // ---- selection ----
   selectBed(id: number | null) {
+    if (id !== this.selectedBedId) this.confirmingDelete = false;
     this.selectedBedId = id;
+    this.selectedVertex = null;
+    this.vertexMenu = null;
+    this.editRefusal = null;
+    this.deleteError = null;
   }
 
   /** Ids of beds that share area with another bed. Overlap is a warning only; nothing blocks it. */
@@ -286,7 +335,7 @@ export class GardenViewModel {
     const bed = this.beds.find((b) => b.id === bedId);
     if (!bed || this.pending || this.isSpaceDown || button !== 0 || this.polygonVertices.length > 0) return;
     if (pointerType === "touch" && this.pointers.size > 0) return;
-    this.selectedBedId = bedId;
+    if (bedId !== this.selectedBedId) this.selectBed(bedId);
     this.interaction = {
       kind: "move",
       bedId,
@@ -308,11 +357,37 @@ export class GardenViewModel {
     this.interaction = { kind: "rotate", bedId: bed.id, pointerId, before: clonePlacement(bed.placement) };
   }
 
+  /** Pointer down on a shape handle (a rectangle edge or corner, the circle's radius, or a polygon corner) of the selected bed. */
+  beginHandle(handle: HandleId, pointerId: number, button: number) {
+    const bed = this.selectedBed;
+    if (!bed || button !== 0 || this.pending || this.interaction || this.isSpaceDown) return;
+    this.editRefusal = null;
+    this.vertexMenu = null;
+    this.selectedVertex = handle.kind === "vertex" ? handle.index : null;
+    this.interaction = { kind: "handle", bedId: bed.id, pointerId, handle, before: clonePlacement(bed.placement) };
+  }
+
+  /** Handles of the selected bed, in world metres. */
+  get shapeHandles() {
+    const bed = this.selectedBed;
+    return bed && !this.pending ? shapeHandles(bed.placement) : [];
+  }
+
   private updateInteraction(pos: Point, shift: boolean) {
     const it = this.interaction;
     const bed = it && this.beds.find((b) => b.id === it.bedId);
     if (!it || !bed) return;
     const world = screenToWorld(pos, this.viewport);
+    if (it.kind === "handle") {
+      const next = dragHandle(it.before, it.handle, world, this.unitSystem);
+      if (next) {
+        bed.placement = next;
+        this.editRefusal = null;
+      } else {
+        this.editRefusal = it.handle.kind === "vertex" ? "That corner would make the edges cross." : null;
+      }
+      return;
+    }
     if (it.kind === "move") {
       bed.placement.position = {
         x: snapToStep(world.x - it.grab.x, this.unitSystem),
@@ -353,9 +428,12 @@ export class GardenViewModel {
     return true;
   }
 
-  private async commitChange(bed: GardenBed, before: BedPlacement) {
+  private async commitChange(bed: GardenBed, before: BedPlacement, beforeDetails: BedDetails = detailsOf(bed)) {
     // Changes made while a save is in flight share one undo record, from the first `before`.
-    if (!this.unsaved.has(bed.id)) this.unsaved.set(bed.id, before);
+    if (!this.unsaved.has(bed.id)) {
+      this.unsaved.set(bed.id, before);
+      this.unsavedDetails.set(bed.id, beforeDetails);
+    }
     await this.persistBed(bed.id);
   }
 
@@ -379,6 +457,7 @@ export class GardenViewModel {
         const bed = this.beds.find((b) => b.id === bedId);
         if (!bed) return;
         const sent = clonePlacement(bed.placement);
+        const sentDetails = detailsOf(bed);
         const request: GardenBedRequest = {
           name: bed.name,
           shapeType: sent.shape.kind,
@@ -396,24 +475,206 @@ export class GardenViewModel {
             if (this.interaction?.bedId === bedId) this.interaction = null;
             const current = this.beds.find((b) => b.id === bedId);
             const saved = this.lastSaved.get(bedId);
+            const savedDetails = this.lastSavedDetails.get(bedId);
             if (current && saved) current.placement = clonePlacement(saved);
+            if (current && savedDetails) Object.assign(current, savedDetails);
             this.unsaved.delete(bedId);
+            this.unsavedDetails.delete(bedId);
             this.bedSaveStatus = "error";
-            this.bedSaveError = getApiErrorMessage(error, "Unable to save the bed. It was returned to its last saved position.");
+            this.bedSaveError = getApiErrorMessage(error, "Unable to save the bed. It was returned to its last saved state.");
           });
           return;
         }
-        runInAction(() => this.lastSaved.set(bedId, sent));
+        runInAction(() => {
+          this.lastSaved.set(bedId, sent);
+          this.lastSavedDetails.set(bedId, sentDetails);
+        });
       } while (this.dirty.has(bedId));
       runInAction(() => {
         const before = this.unsaved.get(bedId);
         const after = this.lastSaved.get(bedId);
+        const beforeDetails = this.unsavedDetails.get(bedId);
+        const afterDetails = this.lastSavedDetails.get(bedId);
         this.unsaved.delete(bedId);
-        if (before && after) this.changes.push({ bedId, before, after: clonePlacement(after) });
+        this.unsavedDetails.delete(bedId);
+        if (before && after && beforeDetails && afterDetails) {
+          this.changes.push({ bedId, before, after: clonePlacement(after), beforeDetails, afterDetails: { ...afterDetails } });
+        }
         this.bedSaveStatus = "saved";
       });
     } finally {
       runInAction(() => this.inFlight.delete(bedId));
+    }
+  }
+
+  // ---- editing details, shape and deleting ----
+  /** Applies an edit to the selected bed and saves it. Returns false when no bed can be edited right now. */
+  private edit(mutate: (bed: GardenBed) => void): boolean {
+    const bed = this.selectedBed;
+    if (!bed || this.pending || this.interaction) return false;
+    const before = clonePlacement(bed.placement);
+    const beforeDetails = detailsOf(bed);
+    mutate(bed);
+    this.editRefusal = null;
+    void this.commitChange(bed, before, beforeDetails);
+    return true;
+  }
+
+  /** Each setter returns an error message, or null when the value was applied (or unchanged). */
+  setBedName(name: string): string | null {
+    const value = name.trim();
+    if (!value) return "Name is required.";
+    if (value.length > 255) return "Name must be 255 characters or fewer.";
+    if (value === this.selectedBed?.name) return null;
+    this.edit((b) => {
+      b.name = value;
+    });
+    return null;
+  }
+
+  setBedSunlight(hours: number): string | null {
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24) return "Sunlight hours must be between 0 and 24.";
+    if (hours === this.selectedBed?.sunlightHours) return null;
+    this.edit((b) => {
+      b.sunlightHours = hours;
+    });
+    return null;
+  }
+
+  /** Rectangle width/length, in metres. */
+  setRectangleSize(width: number, length: number): string | null {
+    const shape = this.selectedBed?.placement.shape;
+    if (shape?.kind !== "rectangle") return null;
+    for (const v of [width, length]) {
+      if (!(v > 0) || v > MAX_DIMENSION_M) return `Must be greater than 0 and at most ${MAX_DIMENSION_M} m.`;
+    }
+    if (width === shape.width && length === shape.length) return null;
+    this.edit((b) => {
+      b.placement.shape = { kind: "rectangle", width, length };
+    });
+    return null;
+  }
+
+  setCircleRadius(radius: number): string | null {
+    const shape = this.selectedBed?.placement.shape;
+    if (shape?.kind !== "circle") return null;
+    if (!(radius > 0) || radius > MAX_DIMENSION_M) return `Must be greater than 0 and at most ${MAX_DIMENSION_M} m.`;
+    if (radius === shape.radius) return null;
+    this.edit((b) => {
+      b.placement.shape = { kind: "circle", radius };
+    });
+    return null;
+  }
+
+  /** Position of the bed's origin (its centre, for rectangles and circles), in metres. */
+  setBedPosition(x: number, y: number): string | null {
+    if (![x, y].every((v) => Number.isFinite(v) && Math.abs(v) <= 100_000)) return "Position must be within 100000 m of the origin.";
+    const p = this.selectedBed?.placement.position;
+    if (p && p.x === x && p.y === y) return null;
+    this.edit((b) => {
+      b.placement.position = { x, y };
+    });
+    return null;
+  }
+
+  setBedRotation(degrees: number): string | null {
+    if (!Number.isFinite(degrees)) return "Rotation must be a number.";
+    const value = normalizeDegrees(degrees);
+    if (value === this.selectedBed?.placement.rotationDeg) return null;
+    this.edit((b) => {
+      b.placement.rotationDeg = value;
+    });
+    return null;
+  }
+
+  /** Double-click on the selected polygon: adds a corner on the nearest edge. Returns true when one was added. */
+  addVertexAt(pos: Point): boolean {
+    const bed = this.selectedBed;
+    if (!bed || bed.placement.shape.kind !== "polygon" || this.pending || this.interaction) return false;
+    const local = worldToLocal(screenToWorld(pos, this.viewport), bed.placement);
+    const hit = nearestEdge(bed.placement.shape.vertices, local, EDGE_HIT_PX / this.viewport.scale);
+    if (!hit) return false;
+    const next = insertVertex(bed.placement.shape, hit.index, hit.point);
+    if (!next) {
+      this.editRefusal = "A polygon can have at most 50 corners.";
+      return false;
+    }
+    this.edit((b) => {
+      b.placement.shape = next;
+    });
+    this.selectedVertex = hit.index + 1;
+    return true;
+  }
+
+  /** Removes a polygon corner (the selected one by default); a polygon keeps at least three. */
+  removeVertex(index: number | null = this.selectedVertex): boolean {
+    this.vertexMenu = null;
+    const bed = this.selectedBed;
+    if (!bed || index === null || bed.placement.shape.kind !== "polygon" || this.pending || this.interaction) return false;
+    const next = removeVertexAt(bed.placement.shape, index);
+    if (!next) {
+      this.editRefusal =
+        bed.placement.shape.vertices.length <= MIN_POLYGON_VERTICES
+          ? `A polygon needs at least ${MIN_POLYGON_VERTICES} corners.`
+          : "Removing that corner would make the edges cross.";
+      return false;
+    }
+    this.edit((b) => {
+      b.placement.shape = next;
+    });
+    this.selectedVertex = null;
+    return true;
+  }
+
+  openVertexMenu(index: number, x: number, y: number) {
+    if (this.pending || this.interaction) return;
+    this.selectedVertex = index;
+    this.vertexMenu = { index, x, y };
+  }
+
+  closeVertexMenu() {
+    this.vertexMenu = null;
+  }
+
+  requestDelete() {
+    if (!this.selectedBed || this.pending || this.interaction) return;
+    this.deleteError = null;
+    this.confirmingDelete = true;
+  }
+
+  cancelDelete() {
+    if (this.isDeleting) return;
+    this.confirmingDelete = false;
+  }
+
+  /** Deletes the selected bed (after the confirmation). The API removes the bed's crop links. */
+  async confirmDelete(): Promise<boolean> {
+    const bed = this.selectedBed;
+    const gardenId = this.garden?.id;
+    if (!bed || gardenId === undefined || this.isDeleting) return false;
+    this.isDeleting = true;
+    this.deleteError = null;
+    try {
+      await GardenApi.deleteBedAsync(toNumber(gardenId), bed.id);
+      runInAction(() => {
+        const index = this.beds.findIndex((b) => b.id === bed.id);
+        if (index >= 0) this.beds.splice(index, 1);
+        this.deletions.push({ bed: { ...detailsOf(bed), id: bed.id, placement: clonePlacement(bed.placement) } });
+        for (const map of [this.lastSaved, this.lastSavedDetails, this.unsaved, this.unsavedDetails]) map.delete(bed.id);
+        this.dirty.delete(bed.id);
+        this.confirmingDelete = false;
+        this.selectBed(null);
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        this.deleteError = getApiErrorMessage(error, "Unable to delete the bed. Please try again.");
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isDeleting = false;
+      });
     }
   }
 
@@ -649,6 +910,10 @@ export class GardenViewModel {
         this.closePolygon();
         return true;
       }
+    }
+    if (input.key === "Delete" && this.selectedVertex !== null && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing) {
+      this.removeVertex();
+      return true;
     }
     const arrow = ARROWS[input.key];
     if (arrow && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && this.nudge(arrow[0], arrow[1])) {
