@@ -238,10 +238,10 @@ export class GardenViewModel {
   }
 
   // ---- moving, rotating, nudging ----
-  /** Pointer down on a bed with the select tool: selects it and starts a move. */
+  /** Pointer down on a bed, with any tool: selects it and starts a move (the tool is left unchanged). */
   beginMove(bedId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
     const bed = this.beds.find((b) => b.id === bedId);
-    if (!bed || this.tool !== "select" || this.pending || this.isSpaceDown || button !== 0) return;
+    if (!bed || this.pending || this.isSpaceDown || button !== 0) return;
     if (pointerType === "touch" && this.pointers.size > 0) return;
     this.selectedBedId = bedId;
     this.interaction = {
@@ -261,7 +261,7 @@ export class GardenViewModel {
   /** Pointer down on the rotation handle of the selected bed. */
   beginRotate(pointerId: number, button: number) {
     const bed = this.selectedBed;
-    if (!bed || button !== 0 || this.tool !== "select" || this.pending || this.interaction) return;
+    if (!bed || button !== 0 || this.pending || this.interaction) return;
     this.interaction = { kind: "rotate", bedId: bed.id, pointerId, before: clonePlacement(bed.placement) };
   }
 

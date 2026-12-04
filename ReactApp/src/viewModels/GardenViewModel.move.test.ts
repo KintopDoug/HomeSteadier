@@ -92,12 +92,8 @@ describe("moving and rotating beds", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("does not start a move with a draw tool active or while panning", async () => {
+  it("does not start a move while panning", async () => {
     const vm = await makeVm();
-    vm.setTool("rectangle");
-    vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
-    expect(vm.isBedInteracting).toBe(false);
-    vm.setTool("select");
     vm.setSpaceDown(true);
     vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
     expect(vm.isBedInteracting).toBe(false);
@@ -146,5 +142,51 @@ describe("moving and rotating beds", () => {
     vm.pointerUp(1);
     await flush();
     expect(update).toHaveBeenCalled();
+  });
+
+  it.each(["rectangle", "circle"] as const)("moves a bed with the %s tool active, without starting a drawing", async (tool) => {
+    const vm = await makeVm();
+    vm.setTool(tool);
+    vm.beginMove(1, 1, "mouse", 0, { x: 10, y: 10 });
+    expect(vm.pointerDown(1, "mouse", 0, { x: 10, y: 10 })).toBe(true);
+    expect(vm.tool).toBe(tool);
+    expect(vm.selectedBedId).toBe(1);
+    vm.pointerMove(1, { x: 163, y: 54 });
+    expect(vm.liveDraft).toBeNull();
+    expect(vm.selectedBed!.placement.position.x).toBeCloseTo(1.5, 9);
+    expect(vm.selectedBed!.placement.position.y).toBeCloseTo(0.4, 9);
+    vm.pointerUp(1);
+    expect(vm.tool).toBe(tool);
+    expect(vm.pending).toBeNull();
+    await flush();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(vm.changes).toHaveLength(1);
+  });
+
+  it("rotates the selected bed from its handle with a draw tool active", async () => {
+    const vm = await makeVm();
+    vm.selectBed(1);
+    vm.setTool("circle");
+    vm.beginRotate(1, 0);
+    expect(vm.pointerDown(1, "mouse", 0, { x: 0, y: -100 })).toBe(true);
+    vm.pointerMove(1, { x: 100, y: 0 });
+    expect(vm.selectedBed!.placement.rotationDeg).toBe(90);
+    vm.pointerUp(1);
+    expect(vm.tool).toBe("circle");
+    await flush();
+    expect(vm.changes).toHaveLength(1);
+  });
+
+  it("a press on empty canvas with a draw tool still starts a drawing, and pan keys beat a bed", async () => {
+    const vm = await makeVm();
+    vm.setTool("rectangle");
+    expect(vm.pointerDown(1, "mouse", 0, { x: 900, y: 900 })).toBe(true);
+    expect(vm.drawing).not.toBeNull();
+    vm.pointerUp(1, true);
+    vm.setSpaceDown(true);
+    vm.beginMove(1, 2, "mouse", 0, { x: 10, y: 10 });
+    expect(vm.isBedInteracting).toBe(false);
+    vm.beginMove(1, 3, "mouse", 1, { x: 10, y: 10 });
+    expect(vm.isBedInteracting).toBe(false);
   });
 });
