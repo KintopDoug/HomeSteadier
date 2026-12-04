@@ -79,6 +79,13 @@ describe("keyboard policy", () => {
     expect(vm.isSpaceDown).toBe(false);
   });
 
+  it("an unrelated key is not used", async () => {
+    const vm = await makeVm();
+    expect(vm.handleKey(key({ key: "a", code: "KeyA" }))).toBe(false);
+    expect(vm.selectedBed!.placement.position).toEqual({ x: 0, y: 0 });
+    expect(vm.isSpaceDown).toBe(false);
+  });
+
   it("Escape cancels a move in progress, and is not reported as used", async () => {
     const vm = await makeVm();
     vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
