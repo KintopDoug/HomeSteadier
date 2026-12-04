@@ -1,4 +1,4 @@
-// case-sha256: b8a88d8129cdd082c566fc3c810e0aed37703290a7abb79b42a01f48433044a8
+// case-sha256: 126dc238d4f9e8c33eafc4a353455724b4cd3cbdfb172972dba835a0cfbf32bf
 // Regression case GARD-010, compiled from qa/regression/cases/garden/GARD-010.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-010) and re-stamp the hash below.
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
@@ -34,7 +34,8 @@ test("GARD-010: A new bed cannot be saved without a name", async ({ page, reques
     await shot(page, "new bed panel");
   });
 
-  await test.step("2. Leave Name empty and press Save", async () => {
+  await test.step("2. Clear the prefilled Name so it is empty and press Save", async () => {
+    await panel.getByLabel(/^Name/).fill("");
     await panel.getByRole("button", { name: "Save" }).click();
     await expect(panel.getByText("Name is required.")).toBeVisible();
     await expect(panel).toBeVisible();
