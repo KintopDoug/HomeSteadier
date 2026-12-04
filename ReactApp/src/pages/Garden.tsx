@@ -21,6 +21,7 @@ import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
 import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
+import { BedDimensionLabels } from "../components/Garden/BedDimensionLabels";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
@@ -244,6 +245,24 @@ export const Garden = observer(() => {
                   ? `Ø ${formatLength(previewShape.radius * 2, session.unitSystem)}`
                   : `${formatLength(previewShape.width, session.unitSystem)} × ${formatLength(previewShape.length, session.unitSystem)}`}
               </text>
+            )}
+            {viewModel.beds.map((bed) => (
+              <BedDimensionLabels
+                key={bed.id}
+                id={bed.id}
+                placement={bed.placement}
+                viewport={viewport}
+                system={session.unitSystem}
+                showArea={bed.id === viewModel.selectedBedId && !viewModel.pending}
+              />
+            ))}
+            {preview && (
+              <BedDimensionLabels
+                id="draft"
+                placement={{ shape: preview.shape, position: preview.position, rotationDeg: 0 }}
+                viewport={viewport}
+                system={session.unitSystem}
+              />
             )}
             <PolygonDraftOverlay viewModel={viewModel} />
             {handle && (
