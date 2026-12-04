@@ -13,7 +13,9 @@ import { BedDraftFormViewModel } from "../../viewModels/BedDraftFormViewModel";
 /** Shown after a drag finishes: name the bed (and tweak its size) then save or cancel. */
 export const BedDraftPanel = observer(({ viewModel, draft }: { viewModel: GardenViewModel; draft: BedDraft }) => {
   const unitSystem = viewModel.unitSystem;
-  const form = useMemo(() => new BedDraftFormViewModel(draft, unitSystem), [draft, unitSystem]);
+  const form = useMemo(() => new BedDraftFormViewModel(draft, unitSystem, viewModel.beds.map((b) => b.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the default is computed once, when the panel opens
+    [draft, unitSystem]);
   const show = form.submitted;
   return (
     <Paper

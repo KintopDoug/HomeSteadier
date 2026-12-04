@@ -2,6 +2,16 @@ import { makeAutoObservable } from "mobx";
 import type { BedDraft } from "../garden/drawing";
 import { formatLength, parseLength, type UnitSystem } from "../garden/units";
 
+/** `Bed #N`, where N is one above the highest `Bed #<number>` among the existing names (1 if none). */
+export const defaultBedName = (existingNames: readonly string[]): string => {
+  let max = 0;
+  for (const name of existingNames) {
+    const m = /^Bed #(\d+)$/.exec(name.trim());
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `Bed #${max + 1}`;
+};
+
 /** Form state for naming a freshly drawn bed. Sizes are typed in the active unit (a circle has only a diameter). */
 export class BedDraftFormViewModel {
   name = "";
@@ -15,7 +25,8 @@ export class BedDraftFormViewModel {
   /** A polygon is sized by its corners, so it has no size fields. */
   readonly isPolygon: boolean;
 
-  constructor(draft: BedDraft, unitSystem: UnitSystem) {
+  constructor(draft: BedDraft, unitSystem: UnitSystem, existingBedNames: readonly string[] = []) {
+    this.name = defaultBedName(existingBedNames);
     this.unitSystem = unitSystem;
     this.isCircle = draft.shape.kind === "circle";
     this.isPolygon = draft.shape.kind === "polygon";
