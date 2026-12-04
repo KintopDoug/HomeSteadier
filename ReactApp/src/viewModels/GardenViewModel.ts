@@ -945,6 +945,7 @@ export class GardenViewModel {
       }
       if (this.interaction?.pointerId === id) return true;
       if (this.tool === "polygon" && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
+        this.deselectOnEmptyPress();
         this.tap = { pointerId: id, start: pos, touch: true, moved: false };
         return false;
       }
@@ -959,6 +960,7 @@ export class GardenViewModel {
       return true;
     }
     if (button === 0 && this.tool === "polygon" && !this.pending && this.pointers.size === 1) {
+      this.deselectOnEmptyPress();
       this.tap = { pointerId: id, start: pos, touch: false, moved: false };
       return true;
     }
@@ -966,8 +968,17 @@ export class GardenViewModel {
     return false;
   }
 
+  /**
+   * A press on empty canvas with a draw tool clears the selection. The canvas captures that pointer, so the background's
+   * own click (which clears it with the Select tool) never fires. Presses on a bed or handle never get here: they start an interaction first.
+   */
+  private deselectOnEmptyPress() {
+    if (this.selectedBedId !== null) this.selectBed(null);
+  }
+
   private beginDraw(id: number, pos: Point): boolean {
     if (this.tool === "select" || this.tool === "polygon" || this.pending || this.pointers.size !== 1) return false;
+    this.deselectOnEmptyPress();
     const world = screenToWorld(pos, this.viewport);
     this.drawing = { start: world, end: world };
     this.drawPointerId = id;

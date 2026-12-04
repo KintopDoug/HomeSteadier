@@ -224,4 +224,26 @@ describe("moving and rotating beds", () => {
     vm.beginMove(1, 3, "mouse", 1, { x: 10, y: 10 });
     expect(vm.isBedInteracting).toBe(false);
   });
+
+  it.each(["rectangle", "circle", "polygon"] as const)("a press on empty canvas with the %s tool deselects the bed", async (tool) => {
+    const vm = await makeVm();
+    vm.selectBed(1);
+    vm.setTool(tool);
+    vm.pointerDown(1, "mouse", 0, { x: 900, y: 900 });
+    expect(vm.selectedBedId).toBeNull();
+    vm.pointerUp(1, true);
+  });
+
+  it("a finger tap on empty canvas with a draw tool deselects the bed, and a press on a bed keeps it selected", async () => {
+    const vm = await makeVm();
+    vm.selectBed(1);
+    vm.setTool("rectangle");
+    vm.pointerDown(1, "touch", 0, { x: 900, y: 900 });
+    expect(vm.selectedBedId).toBeNull();
+    vm.pointerUp(1, true);
+    vm.beginMove(1, 2, "mouse", 0, { x: 10, y: 10 });
+    expect(vm.pointerDown(2, "mouse", 0, { x: 10, y: 10 })).toBe(true);
+    expect(vm.selectedBedId).toBe(1);
+    expect(vm.drawing).toBeNull();
+  });
 });
