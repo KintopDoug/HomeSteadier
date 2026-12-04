@@ -12,6 +12,6 @@ priority: P2
 ## Steps
 1. On Home, choose **Garden Assistant**, press **Rectangle**, drag on the canvas and release.
    - Expect: the "New bed" panel is visible.
-2. Leave **Name** empty and press **Save**.
+2. Clear the prefilled **Name** so it is empty and press **Save**.
    - Expect: the message "Name is required." shows and the panel stays open.
    - Expect: the garden's beds read back through the API are an empty list.
