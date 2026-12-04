@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { observer } from "mobx-react-lite";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
@@ -21,13 +21,7 @@ import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
 import { UnitSystemViewModel } from "../viewModels/UnitSystemViewModel";
-
-const ARROWS: Record<string, [-1 | 0 | 1, -1 | 0 | 1]> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-};
+import { useGardenCanvas } from "../garden/useGardenCanvas";
 
 export const Garden = observer(() => {
   const activeFarmId = session.activeFarm?.id;
@@ -41,56 +35,7 @@ export const Garden = observer(() => {
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Track the canvas size, and wheel zoom needs a non-passive listener to stop the page scrolling.
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-    const measure = () => viewModel.setSize(el.clientWidth, el.clientHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      viewModel.wheel(e.deltaY, e.deltaMode, { x: e.clientX - rect.left, y: e.clientY - rect.top });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      observer.disconnect();
-      el.removeEventListener("wheel", onWheel);
-    };
-  }, [viewModel]);
-
-  // Space + drag pans. Ignore the key while typing in a field or pressing a button.
-  useEffect(() => {
-    const isTyping = (t: EventTarget | null) =>
-      t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(t.tagName));
-    const isEditing = (t: EventTarget | null) =>
-      t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
-    const down = (e: KeyboardEvent) => {
-      if (e.key === "Escape") viewModel.escape();
-      const arrow = ARROWS[e.key];
-      if (arrow && !e.altKey && !e.ctrlKey && !e.metaKey && !isEditing(e.target) && viewModel.nudge(arrow[0], arrow[1])) {
-        e.preventDefault();
-      }
-      if (e.code === "Space" && !isTyping(e.target)) {
-        e.preventDefault();
-        viewModel.setSpaceDown(true);
-      }
-    };
-    const up = (e: KeyboardEvent) => {
-      if (e.code === "Space") viewModel.setSpaceDown(false);
-    };
-    const blur = () => viewModel.setSpaceDown(false);
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", blur);
-    };
-  }, [viewModel]);
+  useGardenCanvas(viewModel, canvasRef);
 
   const localPoint = (e: React.PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
