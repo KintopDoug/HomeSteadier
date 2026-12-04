@@ -70,6 +70,33 @@ describe("drawing a rectangle", () => {
     expect(vm.pending).toBeNull();
   });
 
+  it.each(["rectangle", "circle"] as const)("a single finger drags out a %s like a mouse", async (tool) => {
+    const vm = await makeVm();
+    vm.setTool(tool);
+    expect(vm.pointerDown(1, "touch", 0, { x: 0, y: 0 })).toBe(true);
+    vm.pointerMove(1, { x: 200, y: 100 });
+    expect(vm.drawing).not.toBeNull();
+    vm.pointerUp(1);
+    expect(vm.drawing).toBeNull();
+    expect(vm.pending).not.toBeNull();
+  });
+
+  it("a cancelled touch drag leaves no draft behind", async () => {
+    const vm = await makeVm();
+    vm.setTool("rectangle");
+    vm.pointerDown(1, "touch", 0, { x: 0, y: 0 });
+    vm.pointerMove(1, { x: 200, y: 100 });
+    vm.pointerUp(1, true);
+    expect(vm.drawing).toBeNull();
+    expect(vm.pending).toBeNull();
+  });
+
+  it("a finger with the select tool draws nothing", async () => {
+    const vm = await makeVm();
+    expect(vm.pointerDown(1, "touch", 0, { x: 0, y: 0 })).toBe(false);
+    expect(vm.drawing).toBeNull();
+  });
+
   it("a second finger cancels the drawing (pinch)", async () => {
     const vm = await makeVm();
     vm.setTool("rectangle");

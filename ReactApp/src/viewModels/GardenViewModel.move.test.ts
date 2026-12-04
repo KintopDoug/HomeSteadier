@@ -56,6 +56,41 @@ describe("moving and rotating beds", () => {
     expect(vm.changes[0].before.position).toEqual({ x: 0, y: 0 });
   });
 
+  it.each(["select", "rectangle", "circle", "polygon"] as const)("a single finger moves a bed with the %s tool", async (tool) => {
+    const vm = await makeVm();
+    vm.setTool(tool);
+    vm.beginMove(1, 1, "touch", 0, { x: 10, y: 10 });
+    vm.pointerDown(1, "touch", 0, { x: 10, y: 10 });
+    expect(vm.drawing).toBeNull();
+    vm.pointerMove(1, { x: 110, y: 10 });
+    expect(vm.selectedBed!.placement.position.x).toBeCloseTo(1, 9);
+    vm.pointerUp(1);
+    await flush();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancelled touch move leaves no interaction behind", async () => {
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "touch", 0, { x: 10, y: 10 });
+    vm.pointerDown(1, "touch", 0, { x: 10, y: 10 });
+    vm.pointerMove(1, { x: 110, y: 10 });
+    vm.pointerUp(1, true);
+    expect(vm.isGesturing).toBe(false);
+    expect(vm.selectedBed!.placement.position.x).toBe(0);
+  });
+
+  it("a second finger turns a touch move into a pinch", async () => {
+    const vm = await makeVm();
+    vm.beginMove(1, 1, "touch", 0, { x: 10, y: 10 });
+    vm.pointerDown(1, "touch", 0, { x: 10, y: 10 });
+    vm.pointerDown(2, "touch", 0, { x: 60, y: 60 });
+    expect(vm.isGesturing).toBe(true);
+    expect(vm.selectedBed!.placement.position.x).toBe(0);
+    vm.pointerUp(2);
+    vm.pointerUp(1);
+    expect(vm.isGesturing).toBe(false);
+  });
+
   it("a click without movement does not save", async () => {
     const vm = await makeVm();
     vm.beginMove(1, 1, "mouse", 0, { x: 10, y: 10 });
