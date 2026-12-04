@@ -1,5 +1,4 @@
 // case-sha256: 070101995f2199236d83dc4fedd1db2207c2cd32c19469d20f62141a5908e3e3
-// case-sha256: x
 // Regression case GARD-032, compiled from qa/regression/cases/garden/GARD-032.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-032) and re-stamp the hash below.
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
