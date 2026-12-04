@@ -943,9 +943,13 @@ export class GardenViewModel {
         this.startPinch();
         return true;
       }
+      if (this.interaction?.pointerId === id) return true;
       if (this.tool === "polygon" && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
         this.tap = { pointerId: id, start: pos, touch: true, moved: false };
+        return false;
       }
+      // A single finger draws rectangles and circles like a mouse or pen; anything else is left to the page.
+      if (this.tool === "rectangle" || this.tool === "circle") return this.beginDraw(id, pos);
       return false;
     }
     if (this.interaction?.pointerId === id) return true;
@@ -958,13 +962,16 @@ export class GardenViewModel {
       this.tap = { pointerId: id, start: pos, touch: false, moved: false };
       return true;
     }
-    if (button === 0 && this.tool !== "select" && !this.pending && this.pointers.size === 1) {
-      const world = screenToWorld(pos, this.viewport);
-      this.drawing = { start: world, end: world };
-      this.drawPointerId = id;
-      return true;
-    }
+    if (button === 0) return this.beginDraw(id, pos);
     return false;
+  }
+
+  private beginDraw(id: number, pos: Point): boolean {
+    if (this.tool === "select" || this.tool === "polygon" || this.pending || this.pointers.size !== 1) return false;
+    const world = screenToWorld(pos, this.viewport);
+    this.drawing = { start: world, end: world };
+    this.drawPointerId = id;
+    return true;
   }
 
   pointerMove(id: number, pos: Point, shift = false) {
