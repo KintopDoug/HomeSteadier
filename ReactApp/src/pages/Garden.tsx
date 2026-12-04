@@ -108,7 +108,7 @@ export const Garden = observer(() => {
         : "default";
   const rotation = viewModel.rotationHandle;
   const handle =
-    rotation && viewModel.tool === "select" && !viewModel.pending
+    rotation && !viewModel.pending
       ? (() => {
           const from = worldToScreen(rotation.anchor, viewport);
           return {
