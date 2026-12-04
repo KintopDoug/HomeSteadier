@@ -1,7 +1,7 @@
 /**
  * Pure maths for drawing beds on the canvas. A drawing tool turns a drag (two world points, in
- * metres) into a `BedDraft`; the page and view model know nothing about which shape it was. The
- * Circle and Polygon tools plug in by adding a `DrawTool` to `DRAW_TOOLS`.
+ * metres) into a `BedDraft`; the page and view model know nothing about which shape it was. Drag tools plug in
+ * by adding a `DrawTool` to `DRAW_TOOLS`.
  */
 
 import type { BedShape, Point } from "./gardenGeometry";
@@ -14,8 +14,9 @@ export interface BedDraft {
   position: Point;
 }
 
-export type ToolId = "select" | "rectangle" | "circle";
-export type DrawToolId = Exclude<ToolId, "select">;
+/** Tools that turn a drag into a bed. The Polygon tool is click-by-click instead (see polygonDraw.ts). */
+export type DrawToolId = "rectangle" | "circle";
+export type ToolId = "select" | DrawToolId | "polygon";
 
 export interface DrawTool {
   id: DrawToolId;

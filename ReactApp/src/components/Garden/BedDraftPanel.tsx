@@ -53,7 +53,7 @@ export const BedDraftPanel = observer(({ viewModel, draft }: { viewModel: Garden
           helperText={show ? form.sunlightError : undefined}
           slotProps={{ htmlInput: { inputMode: "decimal" } }}
         />
-        {form.isCircle ? (
+        {form.isPolygon ? null : form.isCircle ? (
           <TextField
             label="Diameter"
             size="small"
