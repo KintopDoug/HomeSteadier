@@ -107,6 +107,28 @@ export const toGardenBed = (bed: GardenBedResponse): GardenBed | null => {
   };
 };
 
+/** Arrow keys and the nudge each one makes, in snap steps. */
+const ARROWS: Record<string, [-1 | 0 | 1, -1 | 0 | 1]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/**
+ * A key press as the view model sees it. The page reads the DOM event and works out `editing` (focus is in a
+ * text field) and `typing` (focus is in a field or a button); the view model never touches DOM types.
+ */
+export type KeyInput = {
+  key: string;
+  code: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  editing: boolean;
+  typing: boolean;
+};
+
 /** Wheel deltas in "line" mode (some mice) are scaled up to roughly pixel size. */
 const LINE_HEIGHT_PX = 16;
 
@@ -510,6 +532,28 @@ export class GardenViewModel {
 
   setSpaceDown(down: boolean) {
     this.isSpaceDown = down;
+  }
+
+  /**
+   * Key-down policy for the canvas. Returns true when the key was used, so the page prevents the browser's default
+   * action. Escape cancels but is not "used" (the default is left alone), as before.
+   */
+  handleKey(input: KeyInput): boolean {
+    if (input.key === "Escape") this.escape();
+    const arrow = ARROWS[input.key];
+    if (arrow && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && this.nudge(arrow[0], arrow[1])) {
+      return true;
+    }
+    if (input.code === "Space" && !input.typing) {
+      this.setSpaceDown(true);
+      return true;
+    }
+    return false;
+  }
+
+  /** Key-up policy: releasing Space ends a pan. */
+  handleKeyUp(code: string) {
+    if (code === "Space") this.setSpaceDown(false);
   }
 
   // ---- pointer gestures ----
