@@ -97,3 +97,13 @@ export const scaleBar = (scale: number, system: UnitSystem, maxBarPx = 140): { w
   for (const step of IMPERIAL_BAR_INCHES) if (step * pxPerInch <= maxBarPx) inches = step;
   return { widthPx: inches * pxPerInch, label: inches >= 12 ? `${inches / 12} ft` : `${inches} in` };
 };
+
+const SQ_FEET_PER_SQ_METRE = 1 / (METRES_PER_FOOT * METRES_PER_FOOT);
+
+/** Formats an area in square metres: `12.5 sq ft` (imperial) or `1.16 m²` (metric). */
+export const formatArea = (squareMetres: number, system: UnitSystem): string => {
+  if (!Number.isFinite(squareMetres)) return "";
+  if (system === "metric") return `${(Math.round(squareMetres * 100) / 100).toFixed(2)} m²`;
+  const sqFt = Math.round(squareMetres * SQ_FEET_PER_SQ_METRE * 10) / 10;
+  return `${Number.isInteger(sqFt) ? sqFt : sqFt.toFixed(1)} sq ft`;
+};
