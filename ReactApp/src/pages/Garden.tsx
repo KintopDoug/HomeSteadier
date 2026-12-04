@@ -11,6 +11,7 @@ import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
 import { GardenViewModel } from "../viewModels/GardenViewModel";
+import { BedGrid } from "../components/Garden/BedGrid";
 import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
@@ -114,6 +115,15 @@ export const Garden = observer(() => {
             ))}
             <ToggleButton value="polygon">Polygon</ToggleButton>
           </ToggleButtonGroup>
+          <ToggleButton
+            value="grid"
+            size="small"
+            aria-label="Grid"
+            selected={viewModel.gridVisible}
+            onChange={() => viewModel.setGridVisible(!viewModel.gridVisible)}
+          >
+            Grid
+          </ToggleButton>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -188,6 +198,7 @@ export const Garden = observer(() => {
                     }}
                   >
                     <BedShapeElement bed={bed} selected={selected} overlapping={viewModel.overlappingBedIds.has(bed.id)} />
+                    {viewModel.gridVisible && <BedGrid bed={bed} system={session.unitSystem} />}
                   </g>
                 );
               })}
