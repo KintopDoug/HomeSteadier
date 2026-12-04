@@ -24,7 +24,7 @@ const TICK_HALF_PX = 4;
 const CHAR_WIDTH_PX = 7;
 const LABEL_PADDING_PX = 10;
 
-/** Estimated rendered width of a label (13 px font). */
+/** Estimated rendered width of a label (12 px font). */
 export const labelWidthPx = (text: string) => text.length * CHAR_WIDTH_PX + LABEL_PADDING_PX;
 
 /** Folds an angle into (-90, 90] so text reads left to right and is never upside down. */
