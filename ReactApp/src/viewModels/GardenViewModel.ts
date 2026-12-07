@@ -43,6 +43,7 @@ import {
   type HandleId,
 } from "../garden/shapeEdit";
 import { session } from "../stores/SessionStore";
+import { loadGridVisible, saveGridVisible } from "../garden/bedGrid";
 
 export interface GardenBed {
   id: number;
@@ -195,6 +196,8 @@ export class GardenViewModel {
 
   /** Active tool. Drawing tools turn a drag into a `BedDraft` (see garden/drawing.ts). */
   tool: ToolId = "select";
+  /** Whether the 1 ft / 1 m grid shows inside beds; remembered in localStorage. */
+  gridVisible = loadGridVisible();
   /** The drag in progress, in world metres. */
   drawing: { start: Point; end: Point } | null = null;
   /** Corners placed so far by the Polygon tool, in world metres. */
@@ -687,6 +690,11 @@ export class GardenViewModel {
   get liveDraft(): BedDraft | null {
     if (!this.drawing || this.tool === "select" || this.tool === "polygon") return null;
     return DRAW_TOOLS[this.tool].fromDrag(this.drawing.start, this.drawing.end, this.unitSystem);
+  }
+
+  setGridVisible(visible: boolean) {
+    this.gridVisible = visible;
+    saveGridVisible(visible);
   }
 
   setTool(tool: ToolId) {
