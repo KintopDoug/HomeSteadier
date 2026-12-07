@@ -292,3 +292,45 @@ export const topExtent = (shape: BedShape): number => {
   const pts = localExtents(shape);
   return pts.length === 0 ? 0 : Math.max(0, -Math.min(...pts.map((p) => p.y)));
 };
+
+/**
+ * Local-space point inside a polygon that is farthest from its edges (a grid search with refinement, like polylabel).
+ * Works for concave shapes, where the centroid can fall in a notch. Falls back to the first vertex for a degenerate shape.
+ */
+export const polygonLabelPoint = (vertices: Point[]): Point => {
+  if (vertices.length < 3) return vertices[0] ?? { x: 0, y: 0 };
+  const xs = vertices.map((v) => v.x);
+  const ys = vertices.map((v) => v.y);
+  let minX = Math.min(...xs);
+  let maxX = Math.max(...xs);
+  let minY = Math.min(...ys);
+  let maxY = Math.max(...ys);
+  const depth = (p: Point) => (insidePolygon(p, vertices) ? distanceToOutline(p, vertices) : -distanceToOutline(p, vertices));
+  let best = vertices[0];
+  let bestDepth = -Infinity;
+  const STEPS = 12;
+  for (let round = 0; round < 6; round++) {
+    const dx = (maxX - minX) / STEPS;
+    const dy = (maxY - minY) / STEPS;
+    for (let i = 0; i <= STEPS; i++) {
+      for (let j = 0; j <= STEPS; j++) {
+        const p = { x: minX + i * dx, y: minY + j * dy };
+        const d = depth(p);
+        if (d > bestDepth) {
+          bestDepth = d;
+          best = p;
+        }
+      }
+    }
+    // Zoom in on the best point so far.
+    minX = best.x - dx;
+    maxX = best.x + dx;
+    minY = best.y - dy;
+    maxY = best.y + dy;
+  }
+  return best;
+};
+
+/** World-space point where a bed's name is drawn: the middle of the shape (rectangles and circles are already centred on their position). */
+export const bedLabelPoint = (bed: BedPlacement): Point =>
+  bed.shape.kind === "polygon" ? localToWorld(polygonLabelPoint(bed.shape.vertices), bed) : bed.position;

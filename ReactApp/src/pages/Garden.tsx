@@ -17,7 +17,7 @@ import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { ROTATION_HANDLE_OFFSET_PX } from "../viewModels/GardenViewModel";
-import { worldToScreen, zoomPercent } from "../garden/gardenGeometry";
+import { bedLabelPoint, worldToScreen, zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
 import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
@@ -362,20 +362,23 @@ export const Garden = observer(() => {
                   />
                 );
               })}
-            {viewModel.beds.map((bed) => (
-              <text
-                key={bed.id}
-                x={bed.placement.position.x * viewport.scale + viewport.offsetX}
-                y={bed.placement.position.y * viewport.scale + viewport.offsetY}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize={13}
-                fill="#1f2a12"
-                pointerEvents="none"
-              >
-                {bed.name}
-              </text>
-            ))}
+            {viewModel.beds.map((bed) => {
+              const labelAt = bedLabelPoint(bed.placement);
+              return (
+                <text
+                  key={bed.id}
+                  x={labelAt.x * viewport.scale + viewport.offsetX}
+                  y={labelAt.y * viewport.scale + viewport.offsetY}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={13}
+                  fill="#1f2a12"
+                  pointerEvents="none"
+                >
+                  {bed.name}
+                </text>
+              );
+            })}
           </svg>
           {viewModel.isLoading && (
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
