@@ -45,6 +45,21 @@ import {
 import { session } from "../stores/SessionStore";
 import { loadGridVisible, saveGridVisible } from "../garden/bedGrid";
 import { loadSnapGridVisible, saveSnapGridVisible } from "../garden/snapGrid";
+import {
+  canRedo,
+  canUndo,
+  emptyHistory,
+  peekRedo,
+  peekUndo,
+  record,
+  redone,
+  remapBedId,
+  skipRedo,
+  skipUndo,
+  undone,
+  type History,
+  type HistoryEntry,
+} from "../garden/history";
 
 export interface GardenBed {
   id: number;
@@ -72,6 +87,14 @@ export interface BedChange {
 export interface BedDeletion {
   bed: GardenBed;
 }
+
+/** What an edit step restores: a bed's placement and details. */
+export interface BedState {
+  placement: BedPlacement;
+  details: BedDetails;
+}
+
+type BedHistoryEntry = HistoryEntry<GardenBed, BedState>;
 
 export type BedSaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -103,6 +126,18 @@ const samePlacement = (a: BedPlacement, b: BedPlacement) =>
   JSON.stringify(a.shape) === JSON.stringify(b.shape);
 
 const detailsOf = (bed: GardenBed): BedDetails => ({ name: bed.name, sunlightHours: bed.sunlightHours });
+
+const cloneBed = (bed: GardenBed): GardenBed => ({ ...detailsOf(bed), id: bed.id, placement: clonePlacement(bed.placement) });
+
+const toRequest = (name: string, sunlightHours: number, placement: BedPlacement): GardenBedRequest => ({
+  name,
+  shapeType: placement.shape.kind,
+  geometry: toGeometry(placement.shape),
+  sunlightHours,
+  positionX: placement.position.x,
+  positionY: placement.position.y,
+  rotationDeg: placement.rotationDeg,
+});
 
 const toGeometry = (shape: BedShape): GardenBedRequest["geometry"] => {
   switch (shape.kind) {
@@ -170,6 +205,7 @@ export type KeyInput = {
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
+  shiftKey?: boolean;
   editing: boolean;
   typing: boolean;
 };
@@ -222,6 +258,13 @@ export class GardenViewModel {
   changes: BedChange[] = [];
   /** Every deleted bed, oldest first. Undo (#85) reads this. */
   deletions: BedDeletion[] = [];
+
+  /** Undo/redo steps for this session and garden (#85). Replaced, never mutated; see garden/history.ts. */
+  history: History<GardenBed, BedState> = emptyHistory();
+  /** True while an undo or redo is being applied to the API. */
+  isUndoing = false;
+  /** Why the last undo/redo was skipped, shown without blocking. */
+  historyMessage: string | null = null;
 
   /** The selected polygon corner, for Delete and the context menu. */
   selectedVertex: number | null = null;
@@ -505,6 +548,12 @@ export class GardenViewModel {
         this.unsavedDetails.delete(bedId);
         if (before && after && beforeDetails && afterDetails) {
           this.changes.push({ bedId, before, after: clonePlacement(after), beforeDetails, afterDetails: { ...afterDetails } });
+          this.history = record(this.history, {
+            kind: "edit",
+            bedId,
+            before: { placement: clonePlacement(before), details: { ...beforeDetails } },
+            after: { placement: clonePlacement(after), details: { ...afterDetails } },
+          });
         }
         this.bedSaveStatus = "saved";
       });
@@ -665,7 +714,8 @@ export class GardenViewModel {
       runInAction(() => {
         const index = this.beds.findIndex((b) => b.id === bed.id);
         if (index >= 0) this.beds.splice(index, 1);
-        this.deletions.push({ bed: { ...detailsOf(bed), id: bed.id, placement: clonePlacement(bed.placement) } });
+        this.deletions.push({ bed: cloneBed(bed) });
+        this.history = record(this.history, { kind: "delete", bedId: bed.id, bed: cloneBed(bed) });
         for (const map of [this.lastSaved, this.lastSavedDetails, this.unsaved, this.unsavedDetails]) map.delete(bed.id);
         this.dirty.delete(bed.id);
         this.confirmingDelete = false;
@@ -681,6 +731,109 @@ export class GardenViewModel {
       runInAction(() => {
         this.isDeleting = false;
       });
+    }
+  }
+
+  // ---- undo / redo (#85) ----
+  get canUndo() {
+    return canUndo(this.history);
+  }
+
+  get canRedo() {
+    return canRedo(this.history);
+  }
+
+  /** Undo/redo wait while anything is being saved, so the step they apply is the one the user sees. */
+  private get historyBlocked() {
+    return this.isUndoing || this.isSaving || this.isDeleting || this.pending !== null || this.interaction !== null || this.inFlight.size > 0 || this.polygonVertices.length > 0;
+  }
+
+  dismissHistoryMessage() {
+    this.historyMessage = null;
+  }
+
+  async undo(): Promise<boolean> {
+    return this.step("undo");
+  }
+
+  async redo(): Promise<boolean> {
+    return this.step("redo");
+  }
+
+  private async step(direction: "undo" | "redo"): Promise<boolean> {
+    const entry = direction === "undo" ? peekUndo(this.history) : peekRedo(this.history);
+    const gardenId = this.garden?.id;
+    if (!entry || gardenId === undefined || this.historyBlocked) return false;
+    this.isUndoing = true;
+    this.historyMessage = null;
+    try {
+      const replacement = await this.apply(entry, direction, toNumber(gardenId));
+      runInAction(() => {
+        if (direction === "undo") this.history = undone(this.history, replacement);
+        else this.history = redone(this.history, replacement);
+        if (replacement && replacement.bedId !== entry.bedId) this.history = remapBedId(this.history, entry.bedId, replacement.bedId);
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        this.history = direction === "undo" ? skipUndo(this.history) : skipRedo(this.history);
+        this.historyMessage = `Could not ${direction} that step, so it was skipped. ${getApiErrorMessage(error, "The bed may have been changed or deleted by someone else.")}`;
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isUndoing = false;
+      });
+    }
+  }
+
+  /** Applies one entry in one direction, saving it to the API. Throws when it cannot be applied. Returns an updated entry when the bed got a new id. */
+  private async apply(entry: BedHistoryEntry, direction: "undo" | "redo", gardenId: number): Promise<BedHistoryEntry | undefined> {
+    // create is undone by deleting; delete is undone by creating (and the reverse for redo).
+    const removes = (entry.kind === "create") === (direction === "undo");
+    if (entry.kind !== "edit") {
+      if (removes) {
+        if (!this.beds.some((b) => b.id === entry.bedId)) throw new Error("That bed no longer exists.");
+        await GardenApi.deleteBedAsync(gardenId, entry.bedId);
+        runInAction(() => {
+          this.removeBedLocally(entry.bedId);
+        });
+        return undefined;
+      }
+      const source = entry.bed!;
+      const created = await GardenApi.createBedAsync(gardenId, toRequest(source.name, source.sunlightHours, source.placement));
+      const bed = toGardenBed(created);
+      if (!bed) throw new Error("The bed could not be re-created.");
+      runInAction(() => {
+        this.beds.push(bed);
+        this.lastSaved.set(bed.id, clonePlacement(bed.placement));
+        this.lastSavedDetails.set(bed.id, detailsOf(bed));
+        this.selectBed(bed.id);
+      });
+      return { ...entry, bedId: bed.id, bed: cloneBed(bed) };
+    }
+    const bed = this.beds.find((b) => b.id === entry.bedId);
+    if (!bed) throw new Error("That bed no longer exists.");
+    const target = (direction === "undo" ? entry.before : entry.after)!;
+    await GardenApi.updateBedAsync(gardenId, bed.id, toRequest(target.details.name, target.details.sunlightHours, target.placement));
+    runInAction(() => {
+      bed.placement = clonePlacement(target.placement);
+      Object.assign(bed, target.details);
+      this.lastSaved.set(bed.id, clonePlacement(target.placement));
+      this.lastSavedDetails.set(bed.id, { ...target.details });
+      this.selectBed(bed.id);
+    });
+    return undefined;
+  }
+
+  private removeBedLocally(bedId: number) {
+    const index = this.beds.findIndex((b) => b.id === bedId);
+    if (index >= 0) this.beds.splice(index, 1);
+    for (const map of [this.lastSaved, this.lastSavedDetails, this.unsaved, this.unsavedDetails]) map.delete(bedId);
+    this.dirty.delete(bedId);
+    if (this.selectedBedId === bedId) {
+      this.confirmingDelete = false;
+      this.selectBed(null);
     }
   }
 
@@ -832,6 +985,9 @@ export class GardenViewModel {
         if (bed) {
           this.beds.push(bed);
           this.selectedBedId = bed.id;
+          this.lastSaved.set(bed.id, clonePlacement(bed.placement));
+          this.lastSavedDetails.set(bed.id, detailsOf(bed));
+          this.history = record(this.history, { kind: "create", bedId: bed.id, bed: cloneBed(bed) });
         }
         if (this.pending === draft) this.pending = null;
       });
@@ -924,6 +1080,15 @@ export class GardenViewModel {
       }
       if (input.key === "Enter" && !input.typing) {
         this.closePolygon();
+        return true;
+      }
+    }
+    if ((input.ctrlKey || input.metaKey) && !input.altKey && !input.editing) {
+      const k = input.key.toLowerCase();
+      if (k === "z" || k === "y") {
+        if (k === "y" && input.metaKey && !input.ctrlKey) return false;
+        if (k === "z" && !input.shiftKey) void this.undo();
+        else void this.redo();
         return true;
       }
     }

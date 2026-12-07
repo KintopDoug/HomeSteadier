@@ -145,7 +145,7 @@ export const BedDetailsPanel = observer(({ viewModel, bed }: { viewModel: Garden
       <Dialog open={viewModel.confirmingDelete} onClose={viewModel.cancelDelete} data-testid="bed-delete-dialog">
         <DialogTitle>Delete {bed.name}?</DialogTitle>
         <DialogContent>
-          <DialogContentText>This removes the bed and its crops from the garden. This cannot be undone here.</DialogContentText>
+          <DialogContentText>This removes the bed and its crops from the garden. Undo can bring the bed back, but not its crop links.</DialogContentText>
           {viewModel.deleteError && <Alert severity="error">{viewModel.deleteError}</Alert>}
         </DialogContent>
         <DialogActions>
