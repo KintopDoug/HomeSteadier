@@ -11,6 +11,7 @@ import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
 import { GardenViewModel } from "../viewModels/GardenViewModel";
+import { SnapGrid } from "../components/Garden/SnapGrid";
 import { BedGrid } from "../components/Garden/BedGrid";
 import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
@@ -124,6 +125,15 @@ export const Garden = observer(() => {
           >
             Grid
           </ToggleButton>
+          <ToggleButton
+            value="snapGrid"
+            size="small"
+            aria-label="Snap grid"
+            selected={viewModel.snapGridVisible}
+            onChange={() => viewModel.setSnapGridVisible(!viewModel.snapGridVisible)}
+          >
+            Snap grid
+          </ToggleButton>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -176,6 +186,18 @@ export const Garden = observer(() => {
               fill="transparent"
               onClick={() => !viewModel.isGesturing && viewModel.selectBed(null)}
             />
+            {viewModel.snapGridVisible && viewModel.width > 0 && viewModel.height > 0 && (
+              <SnapGrid
+                viewport={viewport}
+                width={viewModel.width}
+                height={viewModel.height}
+                system={session.unitSystem}
+                shapes={[
+                  ...viewModel.beds.map((b) => b.placement),
+                  ...(preview ? [{ shape: preview.shape, position: preview.position, rotationDeg: 0 }] : []),
+                ]}
+              />
+            )}
             <g transform={`translate(${viewport.offsetX} ${viewport.offsetY}) scale(${viewport.scale})`}>
               {viewModel.beds.map((bed) => {
                 const { position, rotationDeg } = bed.placement;
