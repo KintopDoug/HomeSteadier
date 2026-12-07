@@ -1,5 +1,4 @@
-import type { BedShape } from "../../garden/gardenGeometry";
-import type { Viewport } from "../../garden/gardenGeometry";
+import type { BedShape, Viewport } from "../../garden/gardenGeometry";
 import { snapGridLines } from "../../garden/snapGrid";
 import type { UnitSystem } from "../../garden/units";
 
