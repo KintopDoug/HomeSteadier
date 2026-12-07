@@ -127,8 +127,9 @@ export function findTests(src) {
 }
 
 const BANNED = [
-  [/\.\s*(skip|fixme|only)\b/, ".skip / .fixme / .only"],
-  [/(?<![\w$.])test\s*\.\s*(fail|slow)\b/, "test.fail / test.slow"],
+  // On any object, so test.info().fail() and testInfo.slow() count too.
+  [/\.\s*(skip|fixme|only|fail|slow)\b/, ".skip / .fixme / .only / .fail / .slow"],
+  [/\}\s*=\s*test\b/, "destructuring from test"],
   [/(?<![\w$.])test\s*\[/, "bracket access on test"],
 ];
 

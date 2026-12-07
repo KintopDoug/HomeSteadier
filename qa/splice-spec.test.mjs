@@ -53,10 +53,13 @@ rejects("code outside the test block", `const x = 1;\n${fixed}`, /only test\(\) 
 rejects("an extra test", `${fixed}\ntest("extra", async () => {});`, /not asked for/);
 rejects(".skip", fixed.replace("await page", "test.skip(true, 'no');\n  await page"), /skip/);
 rejects(".fixme", fixed.replace("await page", "test.fixme();\n  await page"), /fixme/);
-rejects(".only", fixed.replace('test("AC8', 'test("AC8').replace("await page", "test.only;\n  await page"), /only/);
+rejects(".only", fixed.replace("await page", "test.only;\n  await page"), /only/);
 rejects("test.info().skip()", fixed.replace("await page", "test.info().skip();\n  await page"), /skip/);
-rejects("test.fail", fixed.replace("await page", "test.fail();\n  await page"), /test\.fail/);
-rejects("test.slow", fixed.replace("await page", "test.slow();\n  await page"), /test\.slow/);
+rejects("test.fail", fixed.replace("await page", "test.fail();\n  await page"), /\.fail/);
+rejects("test.slow", fixed.replace("await page", "test.slow();\n  await page"), /\.slow/);
+rejects("test.info().fail()", fixed.replace("await page", "test.info().fail();\n  await page"), /\.fail/);
+rejects("testInfo.slow()", fixed.replace("await page", "testInfo.slow();\n  await page"), /\.slow/);
+rejects("a marker destructured from test", fixed.replace("await page", "const { skip } = test;\n  skip(true);\n  await page"), /destructuring/);
 rejects("bracket access on test", fixed.replace("await page", "test['skip']();\n  await page"), /bracket access/);
 rejects("fewer expect() calls", fixed.replace(/\n {2}await expect\.poll.*/, ""), /1 expect\(\) calls.*had 2/);
 rejects("expect() calls that are only in a comment", fixed.replace("await expect.poll", "// await expect.poll"), /had 2/);
