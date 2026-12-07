@@ -13,6 +13,10 @@
 #
 # Called from claude.yml after the first review of a PR. Re-run by hand with:
 #   gh workflow run qa.yml -f pr_number=<n>
+#
+# SPEC REPAIR (#140): claude.yml calls this again with `repair_ids` when QA and the fixer both found a test wrong.
+# `plan` then rewrites only those tests of the previous round's spec (same workflow run) instead of writing a new
+# one; the other stages are unchanged. Its artifacts end in `-repair-1`, because names are unique within a run.
 name: QA
 # Shown on manual runs only (a called run takes the caller's name). claude.yml's `qa-label-done` matches on it to
 # find a manual run for the same PR, so keep the two in sync.
@@ -24,6 +28,18 @@ on:
       pr_number:
         type: string
         required: true
+      repair_ids:
+        description: Criterion IDs whose tests to rewrite, e.g. "AC8 AC9". Empty for a normal run.
+        type: string
+        default: ""
+    outputs:
+      verdict:
+        value: ${{ jobs.report.outputs.verdict }}
+      spec_problems:
+        description: Criterion IDs the QA report marked as having a wrong test
+        value: ${{ jobs.report.outputs.spec_problems }}
+      repair_rejected:
+        value: ${{ jobs.report.outputs.repair_rejected }}
   workflow_dispatch:
     inputs:
       pr_number:
@@ -38,6 +54,7 @@ concurrency:
 
 env:
   PR: ${{ inputs.pr_number }}
+  SUFFIX: ${{ inputs.repair_ids && '-repair-1' || '' }}
 
 jobs:
   # Lifecycle label (#98): QA REVIEWING on the PR's linked issue (or the PR, if it links none). Added on every
@@ -75,6 +92,7 @@ jobs:
       id-token: write
     outputs:
       applicable: ${{ steps.decide.outputs.applicable }}
+      rejected: ${{ steps.splice.outputs.rejected }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,8 +110,62 @@ jobs:
           git checkout FETCH_HEAD -- .claude CLAUDE.md
           # Absent on the default branch only until the PR that introduces qa/ is merged.
           git checkout FETCH_HEAD -- qa/fixtures.ts 2>/dev/null || echo "qa/fixtures.ts not on $DEFAULT_BRANCH yet; using the PR's copy"
+          # A repair starts from nothing the PR could have planted, and runs the default branch's splice script
+          # from outside the working tree.
+          if [ -n "$SUFFIX" ]; then
+            rm -rf qa-out qa-repair-in
+            git show FETCH_HEAD:qa/splice-spec.mjs > "$RUNNER_TEMP/splice-spec.mjs"
+          fi
           mkdir -p qa-out
-      - uses: anthropics/claude-code-action@v1
+      # ---- Repair run only: the previous round's spec and report, and the fixer's diagnosis, from this run.
+      - if: inputs.repair_ids
+        uses: actions/download-artifact@v4
+        with:
+          name: qa-plan
+          path: ${{ runner.temp }}/previous-plan
+      - if: inputs.repair_ids
+        uses: actions/download-artifact@v4
+        with:
+          name: qa-published
+          path: qa-repair-in/published
+      - if: inputs.repair_ids
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-fix-transcript
+          path: ${{ runner.temp }}/fix-transcript
+      - if: inputs.repair_ids
+        run: |
+          mkdir -p qa-repair-in/fix
+          cp "$RUNNER_TEMP/previous-plan/qa.spec.ts" "$RUNNER_TEMP/previous-plan/plan.md" qa-repair-in/
+          cp "$RUNNER_TEMP/fix-transcript/fix-report.md" qa-repair-in/fix/ 2>/dev/null || echo "no fix report"
+      - if: inputs.repair_ids
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: "claude"
+          prompt: |
+            Repair the QA tests for criteria ${{ inputs.repair_ids }} of PR #${{ inputs.pr_number }} by following
+            .claude/skills/qa-spec-repair/SKILL.md exactly. Write only qa-out/repaired-test.ts. Do not run the app.
+          claude_args: >-
+            --max-turns 30
+            --allowedTools "Read,Glob,Grep,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+      # Deterministic check and splice. It works from the pristine copy outside the working tree.
+      - id: splice
+        if: inputs.repair_ids
+        env:
+          IDS: ${{ inputs.repair_ids }}
+        run: |
+          prev="$RUNNER_TEMP/previous-plan"
+          rm -f qa-out/qa.spec.ts qa-out/plan.md qa-out/applicable.txt
+          if ! node "$RUNNER_TEMP/splice-spec.mjs" --spec "$prev/qa.spec.ts" \
+              --replacement qa-out/repaired-test.ts --ids "$IDS" --out qa-out/qa.spec.ts; then
+            echo "rejected=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          cp "$prev/plan.md" "$prev/applicable.txt" qa-out/
+      - if: ${{ !inputs.repair_ids }}
+        uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "claude"
@@ -113,7 +185,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-plan
+          name: qa-plan${{ env.SUFFIX }}
           path: qa-out/
           if-no-files-found: ignore
 
@@ -151,7 +223,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: qa-plan
+          name: qa-plan${{ env.SUFFIX }}
           path: qa-plan
       - name: Reject specs that do more than drive the browser and API
         run: |
@@ -205,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-evidence
+          name: qa-evidence${{ env.SUFFIX }}
           path: |
             harness/qa/test-results
             harness/qa/results.json
@@ -233,17 +305,17 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: qa-plan
+          name: qa-plan${{ env.SUFFIX }}
           path: qa-plan
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: qa-evidence
+          name: qa-evidence${{ env.SUFFIX }}
           path: qa-evidence
       - name: Render report
         env:
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}${{ env.SUFFIX }}
         run: |
           mkdir -p published/evidence
           base="https://github.com/${REPO}/blob/qa-evidence/pr-${PR}/run-${RUN_ID}"
@@ -262,7 +334,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}${{ env.SUFFIX }}
         run: |
           [ -n "$(ls -A published/evidence 2>/dev/null)" ] || { echo "no evidence files to publish"; exit 0; }
           mkdir -p ev && cd ev
@@ -288,7 +360,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa-published
+          name: qa-published${{ env.SUFFIX }}
           path: published/
           if-no-files-found: ignore
 
@@ -302,6 +374,10 @@ jobs:
       pull-requests: write
       issues: read
       id-token: write
+    outputs:
+      verdict: ${{ steps.post.outputs.verdict }}
+      spec_problems: ${{ steps.post.outputs.spec_problems }}
+      repair_rejected: ${{ needs.plan.outputs.rejected }}
     steps:
       # Trusted skill/brief from the default branch; the PR cannot influence how its evidence is judged.
       - uses: actions/checkout@v4
@@ -311,12 +387,12 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: qa-plan
+          name: qa-plan${{ env.SUFFIX }}
           path: qa-plan
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: qa-published
+          name: qa-published${{ env.SUFFIX }}
           path: published
       - id: mode
         env:
@@ -340,7 +416,10 @@ jobs:
             --max-turns 50
             --allowedTools "Read,Glob,Grep,Write"
       - name: Post QA comment
+        id: post
         env:
+          REPAIR_IDS: ${{ inputs.repair_ids }}
+          REJECTED: ${{ needs.plan.outputs.rejected }}
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.mode.outputs.mode }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -360,6 +439,11 @@ jobs:
             echo "<!-- qa-report -->"
             echo "## Functional QA — $badge"
             echo
+            if [ -n "$REPAIR_IDS" ]; then
+              echo "**Spec repair run:** only the tests for $REPAIR_IDS were rewritten, because QA and the fixer both found them wrong. Check that they still prove the criterion."
+              [ "$REJECTED" != "true" ] || echo "The splice check **rejected** the repair, so nothing was run. See the run log."
+              echo
+            fi
             case "$MODE" in
               na)
                 echo "No user- or API-observable behaviour changed, so there is nothing to test functionally."
@@ -380,6 +464,13 @@ jobs:
           head -c 60000 comment.md > comment.trunc && mv comment.trunc comment.md
           gh pr comment "$PR" --body-file comment.md
           echo "verdict=$verdict" >> "$GITHUB_STEP_SUMMARY"
+          # Read from the judge's own file, not the comment, which also carries text produced by the PR's tests.
+          problems=""
+          if [ "$verdict" = INCONCLUSIVE ] && [ "$MODE" = judge ]; then
+            problems=$(grep -oE '^<!-- qa-test-problem: AC[0-9]+ -->' assessment.md 2>/dev/null | grep -oE 'AC[0-9]+' | sort -u | tr '\n' ' ' || true)
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          echo "spec_problems=$problems" >> "$GITHUB_OUTPUT"
           [ "$verdict" != "FAIL" ]
 
   # Manual runs (`gh workflow run qa.yml`) clear QA REVIEWING however they ended. A called run leaves it to

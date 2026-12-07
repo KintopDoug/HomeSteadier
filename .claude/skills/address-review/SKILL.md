@@ -74,5 +74,16 @@ than needed:
 **Needs a human:** <anything that remains and why, or "nothing">
 ```
 
+**QA spec defects.** If you push **no commits** and a QA test itself is wrong for a criterion the QA report lists
+under Test/evidence problems, add one line per criterion to the report, at the start of the line, never a range:
+
+```
+<!-- claude-qa-spec-defect: AC8 -->
+```
+
+The workflow then rewrites only those tests and runs QA again, once per round, so say under "Needs a human" or in
+"Not fixed" exactly what is wrong with each test. Never add the line to avoid fixing an app defect, and never when
+you are unsure whether the app or the test is at fault. It is ignored if you pushed anything.
+
 An independent review runs automatically on your push. Do not claim the PR is approved or ready; say what you
 changed and what you could not verify.

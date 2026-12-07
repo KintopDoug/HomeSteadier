@@ -37,6 +37,18 @@ Write two files (nothing else):
    the criterion.
 5. **Not tested**: skipped criteria and why, plus anything the criteria imply that the spec did not cover.
 
+When the verdict is `INCONCLUSIVE`, also end `assessment.md` with one marker line for **each** criterion whose
+**test is wrong** (it is listed under Test/evidence problems and a corrected test could settle it). Write each
+ID on its own line, never a range, at the start of the line, exactly like this:
+
+```
+<!-- qa-test-problem: AC8 -->
+```
+
+The workflow may rewrite those tests, and only those, if the fixer independently reports the same defect. Do not
+mark a criterion that failed because of the app, that was skipped, or where you cannot tell which is at fault.
+These lines do not count toward the length limit.
+
 ## Judging rules
 
 - A passing test with a screenshot that does not show the claimed outcome is **not** a pass. Say so.
