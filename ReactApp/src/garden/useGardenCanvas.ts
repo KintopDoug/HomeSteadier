@@ -42,6 +42,7 @@ export const useGardenCanvas = (viewModel: GardenViewModel, canvasRef: RefObject
         altKey: e.altKey,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
         editing: isEditing(e.target),
         typing: isTyping(e.target),
       });
