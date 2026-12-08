@@ -54,3 +54,6 @@ jobs:
       - run: npm install
       - run: npm run lint
       - run: npm run build
+      # The QA spec repair's splice check and decisions (#140): plain Node, no install.
+      - run: node --test qa/*.test.mjs
+        working-directory: ${{ github.workspace }}
