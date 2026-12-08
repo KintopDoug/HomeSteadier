@@ -13,7 +13,7 @@ priority: P1
 1. On Home, choose **Garden Assistant**, click Poly Bed, and click the **Corner 1** handle.
    - Expect: four corner handles (Corner 1 to Corner 4) are shown.
 2. Press Delete.
-   - Expect: only three corner handles remain, and the details panel shows "3 corners".
+   - Expect: only three corner handles remain, and the details panel lists three sides, "Side 1" to "Side 3", and no "3 corners" text.
    - Expect: the bed read back through the API has exactly 3 vertices.
 3. Click the **Corner 1** handle and press Delete again.
    - Expect: a warning says "A polygon needs at least 3 corners.".

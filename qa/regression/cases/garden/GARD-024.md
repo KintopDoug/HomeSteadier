@@ -18,7 +18,7 @@ priority: P1
    - Expect: the panel closes and "Corner Bed" is drawn on the canvas.
    - Expect: the garden's beds read back through the API contain exactly one bed named "Corner Bed", shape "polygon", with 4 vertices whose smallest x and smallest y are both 0 (bed-local coordinates).
 4. Click the bed.
-   - Expect: the details panel shows "Shape: Polygon" and "Dimensions: 4 corners".
+   - Expect: the details panel shows "Shape: Polygon" and no "Dimensions" or "corners" line.
 
 ## Not covered
 - Snapping to the unit step in metric, the Shift angle locks, and the exact bounding-box position.
