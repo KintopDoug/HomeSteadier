@@ -145,6 +145,15 @@ export const Garden = observer(() => {
           >
             Snap grid
           </ToggleButton>
+          <ToggleButton
+            value="labels"
+            size="small"
+            aria-label="Labels"
+            selected={viewModel.dimensionLabelsVisible}
+            onChange={() => viewModel.setDimensionLabelsVisible(!viewModel.dimensionLabelsVisible)}
+          >
+            Labels
+          </ToggleButton>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -290,7 +299,7 @@ export const Garden = observer(() => {
                   : `${formatLength(previewShape.width, session.unitSystem)} × ${formatLength(previewShape.length, session.unitSystem)}`}
               </text>
             )}
-            {viewModel.beds.map((bed) => (
+            {viewModel.dimensionLabelsVisible && viewModel.beds.map((bed) => (
               <BedDimensionLabels
                 key={bed.id}
                 id={bed.id}
