@@ -25,7 +25,8 @@ const describeShape = (shape: BedShape, system: UnitSystem): { shape: string; di
     case "circle":
       return { shape: "Circle", dimensions: `${formatLength(shape.radius * 2, system)} diameter` };
     case "polygon":
-      return { shape: "Polygon", dimensions: `${shape.vertices.length} sides` };
+      // Polygons list each side in their own block instead of a single dimensions line.
+      return { shape: "Polygon", dimensions: "" };
   }
 };
 
