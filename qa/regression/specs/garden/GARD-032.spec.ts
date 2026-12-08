@@ -1,4 +1,4 @@
-// case-sha256: 070101995f2199236d83dc4fedd1db2207c2cd32c19469d20f62141a5908e3e3
+// case-sha256: c4626e933008bfe116d95452061f63afc7f88821c56c5e505010e3a966896d0e
 // Regression case GARD-032, compiled from qa/regression/cases/garden/GARD-032.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-032) and re-stamp the hash below.
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
@@ -41,7 +41,9 @@ test("GARD-032: Delete removes a selected polygon corner but never leaves fewer 
   await test.step("2. Press Delete", async () => {
     await page.keyboard.press("Delete");
     await expect(corners).toHaveCount(3);
-    await expect(panel.getByText("Dimensions: 3 corners")).toBeVisible();
+    await expect(panel.getByTestId(/^bed-polygon-side-/)).toHaveCount(3);
+    await expect(panel.getByText("Side 3:", { exact: false })).toBeVisible();
+    await expect(panel.getByText(/corners/)).toHaveCount(0);
     await expect.poll(async () => (await read())[0].geometry.vertices.length).toBe(3);
     await shot(page, "three corners");
   });

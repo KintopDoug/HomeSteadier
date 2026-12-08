@@ -1,4 +1,4 @@
-// case-sha256: aee055099fa49eb69cc2f7e99757a053bbc2c4d3d3582d6d84ba7079df0d934a
+// case-sha256: ec4a100b13d37c8cd7087ddfdf86c601deb5da663daf0876fb6825fb0db205a4
 // Regression case GARD-024, compiled from qa/regression/cases/garden/GARD-024.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-024) and re-stamp the hash below.
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
@@ -77,7 +77,8 @@ test("GARD-024: Clicking corners with the Polygon tool and pressing Enter saves 
     await page.getByLabel("Corner Bed").click();
     const details = page.getByTestId("bed-details-panel");
     await expect(details.getByText("Shape: Polygon")).toBeVisible();
-    await expect(details.getByText("Dimensions: 4 corners")).toBeVisible();
+    await expect(details.getByText(/Dimensions:/)).toHaveCount(0);
+    await expect(details.getByText(/corners/)).toHaveCount(0);
     await shot(page, "polygon bed details");
   });
 });
