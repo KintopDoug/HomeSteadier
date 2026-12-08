@@ -9,6 +9,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { polygonEdgeLengths } from "../../garden/gardenGeometry";
 import { formatLength, parseLength, type UnitSystem } from "../../garden/units";
 import { BedField } from "./BedField";
 import type { BedShape } from "../../garden/gardenGeometry";
@@ -24,7 +25,8 @@ const describeShape = (shape: BedShape, system: UnitSystem): { shape: string; di
     case "circle":
       return { shape: "Circle", dimensions: `${formatLength(shape.radius * 2, system)} diameter` };
     case "polygon":
-      return { shape: "Polygon", dimensions: `${shape.vertices.length} corners` };
+      // Polygons list each side in their own block instead of a single dimensions line.
+      return { shape: "Polygon", dimensions: "" };
   }
 };
 
@@ -70,7 +72,7 @@ export const BedDetailsPanel = observer(({ viewModel, bed }: { viewModel: Garden
           {bed.name}
         </Typography>
         <Typography variant="body2">Shape: {summary.shape}</Typography>
-        <Typography variant="body2">Dimensions: {summary.dimensions}</Typography>
+        {shape.kind !== "polygon" && <Typography variant="body2">Dimensions: {summary.dimensions}</Typography>}
         <Typography variant="body2">Sunlight: {bed.sunlightHours} hours</Typography>
         <Typography variant="body2">Rotation: {Math.round(rotationDeg * 10) / 10}°</Typography>
         <BedField label="Name" value={bed.name} onCommit={(t) => viewModel.setBedName(t)} />
@@ -100,6 +102,15 @@ export const BedDetailsPanel = observer(({ viewModel, bed }: { viewModel: Garden
             value={formatLength(shape.radius, system)}
             onCommit={(t) => length(t, (m) => viewModel.setCircleRadius(m))}
           />
+        )}
+        {shape.kind === "polygon" && (
+          <Stack spacing={0} data-testid="bed-polygon-sides">
+            {polygonEdgeLengths(shape.vertices).map((m, i) => (
+              <Typography key={i} variant="body2" data-testid={`bed-polygon-side-${i}`}>
+                Side {i + 1}: {formatLength(m, system)}
+              </Typography>
+            ))}
+          </Stack>
         )}
         {shape.kind === "polygon" && (
           <Typography variant="caption" color="text.secondary">

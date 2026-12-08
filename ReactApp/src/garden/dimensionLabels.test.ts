@@ -34,6 +34,25 @@ describe("dimensionLabels", () => {
     expect(dimensionLabels(bed, vp(100), "metric").map((l) => l.text).sort()).toEqual(["3.00 m", "4.00 m", "5.00 m"]);
   });
 
+  it("leaves polygon edge labels out when asked, but still labels other shapes", () => {
+    const bed: BedPlacement = {
+      shape: { kind: "polygon", vertices: [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 4 }] },
+      position: { x: 0, y: 0 },
+      rotationDeg: 0,
+    };
+    expect(dimensionLabels(bed, vp(100), "metric", false)).toEqual([]);
+    expect(dimensionLabels(rect(), vp(100), "metric", false)).toHaveLength(2);
+  });
+
+  it("labels the edges of a rotated polygon with their true lengths", () => {
+    const bed: BedPlacement = {
+      shape: { kind: "polygon", vertices: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 2 }, { x: 0, y: 2 }] },
+      position: { x: 0, y: 0 },
+      rotationDeg: 53,
+    };
+    expect(dimensionLabels(bed, vp(100), "metric").map((l) => l.text)).toEqual(["4.00 m", "2.00 m", "4.00 m", "2.00 m"]);
+  });
+
   it("uses the active unit", () => {
     expect(dimensionLabels(rect(), vp(100), "imperial")[0].text).toBe("6' 7\"");
   });

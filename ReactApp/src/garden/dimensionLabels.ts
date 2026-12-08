@@ -4,7 +4,7 @@
  * every zoom level, stay upright on rotated beds, and drop out when their edge is too short to hold them.
  */
 
-import { localExtents, localToWorld, worldToScreen, type BedPlacement, type BedShape, type Point, type Viewport } from "./gardenGeometry";
+import { localExtents, localToWorld, polygonEdgeLengths, worldToScreen, type BedPlacement, type BedShape, type Point, type Viewport } from "./gardenGeometry";
 import { formatLength, type UnitSystem } from "./units";
 
 export interface DimensionLabel {
@@ -94,7 +94,13 @@ const unit = (p: Point): Point => {
 };
 
 /** Labels for one bed: rectangle width + length with dimension lines, circle diameter, one length per polygon edge. */
-export const dimensionLabels = (bed: BedPlacement, viewport: Viewport, system: UnitSystem): DimensionLabel[] => {
+export const dimensionLabels = (
+  bed: BedPlacement,
+  viewport: Viewport,
+  system: UnitSystem,
+  /** Polygon edge labels are shown only for the selected bed or a polygon being drawn; pass false to leave them out. */
+  polygonEdges = true,
+): DimensionLabel[] => {
   const { shape } = bed;
   const screen = (p: Point) => worldToScreen(localToWorld(p, bed), viewport);
   const out: (DimensionLabel | null)[] = [];
@@ -141,16 +147,15 @@ export const dimensionLabels = (bed: BedPlacement, viewport: Viewport, system: U
         },
       });
     }
-  } else {
+  } else if (polygonEdges) {
+    const lengths = polygonEdgeLengths(shape.vertices);
     const pts = localExtents(shape).map(screen);
     const centroid = pts.reduce((c, p) => ({ x: c.x + p.x / pts.length, y: c.y + p.y / pts.length }), { x: 0, y: 0 });
-    const world = localExtents(shape).map((p) => localToWorld(p, bed));
     pts.forEach((a, i) => {
       const j = (i + 1) % pts.length;
       const b = pts[j];
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const length = Math.hypot(world[j].x - world[i].x, world[j].y - world[i].y);
-      out.push(edgeLabel(`edge-${i}`, length, a, b, unit({ x: mid.x - centroid.x, y: mid.y - centroid.y }), system, false));
+      out.push(edgeLabel(`edge-${i}`, lengths[i], a, b, unit({ x: mid.x - centroid.x, y: mid.y - centroid.y }), system, false));
     });
   }
   return out.filter((l): l is DimensionLabel => l !== null);

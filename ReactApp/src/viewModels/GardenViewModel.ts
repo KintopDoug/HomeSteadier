@@ -304,6 +304,11 @@ export class GardenViewModel {
     makeAutoObservable(this, {}, { autoBind: true });
   }
 
+  /** Polygon edge-length labels appear only on the selected bed, so the unselected plan stays uncluttered. */
+  showsPolygonEdgeLabels(bedId: number): boolean {
+    return bedId === this.selectedBedId;
+  }
+
   get selectedBed() {
     return this.beds.find((b) => b.id === this.selectedBedId) ?? null;
   }
