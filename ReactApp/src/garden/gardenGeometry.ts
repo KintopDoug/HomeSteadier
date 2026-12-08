@@ -103,6 +103,13 @@ export const localExtents = (shape: BedShape): Point[] => {
   }
 };
 
+/** Length (metres) of each polygon side, in vertex order, including the closing side. Rotation and position do not change lengths. */
+export const polygonEdgeLengths = (vertices: Point[]): number[] =>
+  vertices.length < 2 ? [] : vertices.map((a, i) => {
+    const b = vertices[(i + 1) % vertices.length];
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  });
+
 /** World-space axis-aligned bounds of a bed, rotation included. */
 export const bedBounds = (bed: BedPlacement): Bounds => {
   if (bed.shape.kind === "circle") {

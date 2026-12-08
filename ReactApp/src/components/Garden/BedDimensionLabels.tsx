@@ -6,7 +6,7 @@ import { formatArea, type UnitSystem } from "../../garden/units";
 const COLOR = "#1f2a12";
 
 /**
- * Screen-space dimension labels for one bed (fixed pixel size at every zoom). Pass `showArea` for the selected bed.
+ * Screen-space dimension labels for one bed (fixed pixel size at every zoom). Pass `showArea` and `showPolygonEdges` for the selected bed (polygon edge labels are selected-only).
  */
 export const BedDimensionLabels = ({
   id,
@@ -14,14 +14,16 @@ export const BedDimensionLabels = ({
   viewport,
   system,
   showArea = false,
+  showPolygonEdges = false,
 }: {
   id: string | number;
   placement: BedPlacement;
   viewport: Viewport;
   system: UnitSystem;
   showArea?: boolean;
+  showPolygonEdges?: boolean;
 }) => {
-  const labels = dimensionLabels(placement, viewport, system);
+  const labels = dimensionLabels(placement, viewport, system, showPolygonEdges);
   const centre = worldToScreen(placement.position, viewport);
   return (
     <g data-testid={`bed-dimensions-${id}`} pointerEvents="none">

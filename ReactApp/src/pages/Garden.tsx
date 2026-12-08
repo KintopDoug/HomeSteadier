@@ -312,6 +312,7 @@ export const Garden = observer(() => {
                 viewport={viewport}
                 system={session.unitSystem}
                 showArea={bed.id === viewModel.selectedBedId && !viewModel.pending}
+                showPolygonEdges={viewModel.showsPolygonEdgeLabels(bed.id)}
               />
             ))}
             {preview && (
@@ -320,6 +321,7 @@ export const Garden = observer(() => {
                 placement={{ shape: preview.shape, position: preview.position, rotationDeg: 0 }}
                 viewport={viewport}
                 system={session.unitSystem}
+                showPolygonEdges
               />
             )}
             <PolygonDraftOverlay viewModel={viewModel} />

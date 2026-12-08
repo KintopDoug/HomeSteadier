@@ -48,3 +48,14 @@ describe("dimension labels toggle", () => {
     expect(vm.snapGridVisible).toBe(snapGridVisible);
   });
 });
+
+describe("polygon edge labels", () => {
+  it("show only for the selected bed", () => {
+    const vm = new GardenViewModel(1);
+    vm.selectedBedId = 2;
+    expect(vm.showsPolygonEdgeLabels(2)).toBe(true);
+    expect(vm.showsPolygonEdgeLabels(3)).toBe(false);
+    vm.selectedBedId = null;
+    expect(vm.showsPolygonEdgeLabels(2)).toBe(false);
+  });
+});
