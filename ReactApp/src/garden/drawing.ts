@@ -16,7 +16,8 @@ export interface BedDraft {
 
 /** Tools that turn a drag into a bed. The Polygon tool is click-by-click instead (see polygonDraw.ts). */
 export type DrawToolId = "rectangle" | "circle";
-export type ToolId = "select" | DrawToolId | "polygon";
+/** The Ruler tool (#171) measures; it never makes a bed. See garden/ruler.ts. */
+export type ToolId = "select" | DrawToolId | "polygon" | "ruler";
 
 export interface DrawTool {
   id: DrawToolId;
