@@ -1104,6 +1104,14 @@ export class GardenViewModel {
       this.removeVertex();
       return true;
     }
+    if (
+      input.key === "Delete" && this.selectedVertex === null && this.selectedBed && !this.confirmingDelete && !this.isDeleting &&
+      !this.pending && !this.interaction && !this.drawing && this.polygonVertices.length === 0 &&
+      !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && !input.typing
+    ) {
+      this.requestDelete();
+      return true;
+    }
     const arrow = ARROWS[input.key];
     if (arrow && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && this.nudge(arrow[0], arrow[1])) {
       return true;

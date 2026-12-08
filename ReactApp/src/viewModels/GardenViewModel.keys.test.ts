@@ -96,4 +96,59 @@ describe("keyboard policy", () => {
     await flush();
     expect(update).not.toHaveBeenCalled();
   });
+
+  describe("Delete key", () => {
+    const del = (o: Partial<KeyInput> = {}) => key({ key: "Delete", code: "Delete", ...o });
+
+    it("opens the delete confirmation for the selected bed without deleting it", async () => {
+      const vm = await makeVm();
+      expect(vm.handleKey(del())).toBe(true);
+      expect(vm.confirmingDelete).toBe(true);
+      expect(vm.beds).toHaveLength(1);
+    });
+
+    it("does nothing with no bed selected", async () => {
+      const vm = await makeVm();
+      vm.selectedBedId = null;
+      expect(vm.handleKey(del())).toBe(false);
+      expect(vm.confirmingDelete).toBe(false);
+    });
+
+    it("does nothing in a field or with Ctrl, Cmd or Alt held", async () => {
+      const vm = await makeVm();
+      for (const o of [{ editing: true }, { typing: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+        expect(vm.handleKey(del(o))).toBe(false);
+      }
+      expect(vm.confirmingDelete).toBe(false);
+    });
+
+    it("does nothing while a bed is being moved", async () => {
+      const vm = await makeVm();
+      vm.beginMove(1, 1, "mouse", 0, { x: 0, y: 0 });
+      vm.pointerDown(1, "mouse", 0, { x: 0, y: 0 });
+      expect(vm.handleKey(del())).toBe(false);
+      expect(vm.confirmingDelete).toBe(false);
+    });
+
+    it("does nothing while a new bed is waiting in the draft panel", async () => {
+      const vm = await makeVm();
+      vm.pending = { shape: { kind: "rectangle", width: 100, length: 100 }, position: { x: 0, y: 0 }, rotationDeg: 0 } as never;
+      expect(vm.handleKey(del())).toBe(false);
+      expect(vm.confirmingDelete).toBe(false);
+    });
+
+    it("does nothing when the confirmation is already open", async () => {
+      const vm = await makeVm();
+      vm.requestDelete();
+      expect(vm.handleKey(del())).toBe(false);
+      expect(vm.confirmingDelete).toBe(true);
+    });
+
+    it("a selected polygon corner takes priority over the bed", async () => {
+      const vm = await makeVm();
+      vm.selectedVertex = 0;
+      expect(vm.handleKey(del())).toBe(true);
+      expect(vm.confirmingDelete).toBe(false);
+    });
+  });
 });
