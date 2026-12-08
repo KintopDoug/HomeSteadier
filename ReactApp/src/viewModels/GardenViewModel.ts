@@ -32,6 +32,7 @@ import {
   polygonDraft,
   selfIntersects,
 } from "../garden/polygonDraw";
+import { RULER_MIN_PX, lockAngle, rulerLength, snapRulerStart, type Ruler } from "../garden/ruler";
 import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import {
   MAX_DIMENSION_M,
@@ -242,6 +243,10 @@ export class GardenViewModel {
   dimensionLabelsVisible = loadDimensionLabelsVisible();
   /** The drag in progress, in world metres. */
   drawing: { start: Point; end: Point } | null = null;
+  /** Temporary rulers (#171), in world metres. Never saved, never part of undo/redo; they live and die with this view model. */
+  rulers: Ruler[] = [];
+  /** The ruler being dragged out, and whether its start snapped to a bed edge. */
+  rulerDraft: { start: Point; end: Point; snapped: boolean } | null = null;
   /** Corners placed so far by the Polygon tool, in world metres. */
   polygonVertices: Point[] = [];
   /** Where the pointer is while drawing a polygon, and whether Shift is held. */
@@ -290,6 +295,8 @@ export class GardenViewModel {
   private pinch: { distance: number; center: Point } | null = null;
   private panPointerId: number | null = null;
   private drawPointerId: number | null = null;
+  private rulerPointerId: number | null = null;
+  private nextRulerId = 1;
   private tap: { pointerId: number; start: Point; touch: boolean; moved: boolean } | null = null;
 
   constructor(farmId: string | number | undefined) {
@@ -385,7 +392,7 @@ export class GardenViewModel {
   /** Pointer down on a bed, with any tool: selects it and starts a move (the tool is left unchanged). */
   beginMove(bedId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
     const bed = this.beds.find((b) => b.id === bedId);
-    if (!bed || this.pending || this.isSpaceDown || button !== 0 || this.polygonVertices.length > 0) return;
+    if (!bed || this.pending || this.isSpaceDown || button !== 0 || this.polygonVertices.length > 0 || this.tool === "ruler") return;
     if (pointerType === "touch" && this.pointers.size > 0) return;
     if (bedId !== this.selectedBedId) this.selectBed(bedId);
     this.interaction = {
@@ -405,14 +412,14 @@ export class GardenViewModel {
   /** Pointer down on the rotation handle of the selected bed. */
   beginRotate(pointerId: number, button: number) {
     const bed = this.selectedBed;
-    if (!bed || button !== 0 || this.pending || this.interaction) return;
+    if (!bed || button !== 0 || this.pending || this.interaction || this.tool === "ruler") return;
     this.interaction = { kind: "rotate", bedId: bed.id, pointerId, before: clonePlacement(bed.placement) };
   }
 
   /** Pointer down on a shape handle (a rectangle edge or corner, the circle's radius, or a polygon corner) of the selected bed. */
   beginHandle(handle: HandleId, pointerId: number, button: number) {
     const bed = this.selectedBed;
-    if (!bed || button !== 0 || this.pending || this.interaction || this.isSpaceDown) return;
+    if (!bed || button !== 0 || this.pending || this.interaction || this.isSpaceDown || this.tool === "ruler") return;
     this.editRefusal = null;
     this.vertexMenu = null;
     this.selectedVertex = handle.kind === "vertex" ? handle.index : null;
@@ -847,7 +854,7 @@ export class GardenViewModel {
 
   /** The draft for the drag in progress (null while the drag is under one snap step). */
   get liveDraft(): BedDraft | null {
-    if (!this.drawing || this.tool === "select" || this.tool === "polygon") return null;
+    if (!this.drawing || this.tool === "select" || this.tool === "polygon" || this.tool === "ruler") return null;
     return DRAW_TOOLS[this.tool].fromDrag(this.drawing.start, this.drawing.end, this.unitSystem);
   }
 
@@ -945,7 +952,37 @@ export class GardenViewModel {
     this.tap = null;
   }
 
+  // ---- rulers (#171) ----
+  /** A click on a bed selects it, except with the Ruler tool, whose presses only ever draw. */
+  clickBed(id: number) {
+    if (this.tool !== "ruler") this.selectBed(id);
+  }
+
+  removeRuler(id: number) {
+    this.rulers = this.rulers.filter((r) => r.id !== id);
+  }
+
+  clearRulers() {
+    this.rulers = [];
+  }
+
+  /** The length of the ruler being drawn, in metres. */
+  get rulerDraftLength(): number {
+    return this.rulerDraft ? rulerLength(this.rulerDraft.start, this.rulerDraft.end) : 0;
+  }
+
+  private beginRuler(id: number, pos: Point): boolean {
+    if (this.pending || this.pointers.size !== 1) return false;
+    const world = screenToWorld(pos, this.viewport);
+    const { point, snapped } = snapRulerStart(world, this.beds.map((b) => b.placement), this.viewport.scale);
+    this.rulerDraft = { start: point, end: point, snapped };
+    this.rulerPointerId = id;
+    return true;
+  }
+
   cancelDrawing() {
+    this.rulerDraft = null;
+    this.rulerPointerId = null;
     this.clearPolygon();
     this.drawing = null;
     this.drawPointerId = null;
@@ -955,6 +992,11 @@ export class GardenViewModel {
 
   /** Esc: abandons a drag in progress, or an unsaved draft. */
   escape() {
+    if (this.rulerDraft) {
+      this.rulerDraft = null;
+      this.rulerPointerId = null;
+      return;
+    }
     if (this.interaction) {
       this.finishInteraction(true);
       return;
@@ -1135,7 +1177,7 @@ export class GardenViewModel {
     if (pointerType === "touch") {
       if (this.pointers.size === 2) {
         this.tap = null;
-        if (this.drawing) this.cancelDrawing();
+        if (this.drawing || this.rulerDraft) this.cancelDrawing();
         if (this.interaction) this.finishInteraction(true);
         this.startPinch();
         return true;
@@ -1147,7 +1189,7 @@ export class GardenViewModel {
         return false;
       }
       // A single finger draws rectangles and circles like a mouse or pen; anything else is left to the page.
-      if (this.tool === "rectangle" || this.tool === "circle") return this.beginDraw(id, pos);
+      if (this.tool === "rectangle" || this.tool === "circle" || this.tool === "ruler") return this.beginDraw(id, pos);
       return false;
     }
     if (this.interaction?.pointerId === id) return true;
@@ -1174,6 +1216,7 @@ export class GardenViewModel {
   }
 
   private beginDraw(id: number, pos: Point): boolean {
+    if (this.tool === "ruler") return this.beginRuler(id, pos);
     if (this.tool === "select" || this.tool === "polygon" || this.pending || this.pointers.size !== 1) return false;
     this.deselectOnEmptyPress();
     const world = screenToWorld(pos, this.viewport);
@@ -1207,6 +1250,9 @@ export class GardenViewModel {
       this.pinch = { distance, center };
     } else if (this.interaction?.pointerId === id) {
       this.updateInteraction(pos, shift);
+    } else if (this.rulerPointerId === id && this.rulerDraft) {
+      const end = screenToWorld(pos, this.viewport);
+      this.rulerDraft = { ...this.rulerDraft, end: shift ? lockAngle(this.rulerDraft.start, end) : end };
     } else if (this.drawPointerId === id && this.drawing) {
       this.drawing = { start: this.drawing.start, end: screenToWorld(pos, this.viewport) };
     } else if (this.panPointerId === id) {
@@ -1232,6 +1278,14 @@ export class GardenViewModel {
       this.drawPointerId = null;
       if (draft) this.pending = draft;
     }
+    if (this.rulerPointerId === id) {
+      const draft = this.rulerDraft;
+      this.rulerDraft = null;
+      this.rulerPointerId = null;
+      if (draft && !cancelled && rulerLength(draft.start, draft.end) * this.viewport.scale >= RULER_MIN_PX) {
+        this.rulers.push({ id: this.nextRulerId++, start: draft.start, end: draft.end });
+      }
+    }
     if (this.panPointerId === id) {
       this.panPointerId = null;
       this.isPanning = false;
@@ -1250,6 +1304,6 @@ export class GardenViewModel {
   }
 
   get isGesturing() {
-    return this.isPanning || this.pinch !== null || this.drawing !== null || this.interaction !== null;
+    return this.isPanning || this.pinch !== null || this.drawing !== null || this.rulerDraft !== null || this.interaction !== null;
   }
 }
