@@ -155,3 +155,22 @@ export const dimensionLabels = (bed: BedPlacement, viewport: Viewport, system: U
   }
   return out.filter((l): l is DimensionLabel => l !== null);
 };
+
+const LABELS_STORAGE_KEY = "gardenDimensionLabelsVisible";
+
+/** Reads the saved dimension-labels toggle. Defaults to on when nothing is saved or storage is unavailable. */
+export const loadDimensionLabelsVisible = (): boolean => {
+  try {
+    return localStorage.getItem(LABELS_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+};
+
+export const saveDimensionLabelsVisible = (visible: boolean): void => {
+  try {
+    localStorage.setItem(LABELS_STORAGE_KEY, String(visible));
+  } catch {
+    // Storage may be blocked or full; the toggle still works for this session.
+  }
+};

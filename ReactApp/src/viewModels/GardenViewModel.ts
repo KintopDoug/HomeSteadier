@@ -44,6 +44,7 @@ import {
 } from "../garden/shapeEdit";
 import { session } from "../stores/SessionStore";
 import { loadGridVisible, saveGridVisible } from "../garden/bedGrid";
+import { loadDimensionLabelsVisible, saveDimensionLabelsVisible } from "../garden/dimensionLabels";
 import { loadSnapGridVisible, saveSnapGridVisible } from "../garden/snapGrid";
 import {
   canRedo,
@@ -237,6 +238,8 @@ export class GardenViewModel {
   gridVisible = loadGridVisible();
   /** Whether the canvas-wide snap grid (6 in / 10 cm, anchored at the world origin) shows; remembered in localStorage. Snapping itself is unaffected. */
   snapGridVisible = loadSnapGridVisible();
+  /** Whether dimension labels show on the placed beds; remembered in localStorage. */
+  dimensionLabelsVisible = loadDimensionLabelsVisible();
   /** The drag in progress, in world metres. */
   drawing: { start: Point; end: Point } | null = null;
   /** Corners placed so far by the Polygon tool, in world metres. */
@@ -856,6 +859,11 @@ export class GardenViewModel {
   setSnapGridVisible(visible: boolean) {
     this.snapGridVisible = visible;
     saveSnapGridVisible(visible);
+  }
+
+  setDimensionLabelsVisible(visible: boolean) {
+    this.dimensionLabelsVisible = visible;
+    saveDimensionLabelsVisible(visible);
   }
 
   setTool(tool: ToolId) {
