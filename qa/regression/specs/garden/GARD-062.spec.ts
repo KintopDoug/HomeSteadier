@@ -1,7 +1,6 @@
 // case-sha256: 724a56fe0df9e5690f1769dbd583360f7733164c8109eafe8bb111d5f8dcf4eb
 // Regression case GARD-062, compiled from qa/regression/cases/garden/GARD-062.md. The case is the source of truth:
 // change it there, then recompile this spec (/regression-case GARD-062) and re-stamp the hash below.
-// case-sha256: x
 import { test, expect, newUser, createFarm, apiAs, loginUi } from "../../../fixtures";
 
 test("GARD-062: A selected polygon bed labels every edge and lists its side lengths, and unselected polygons show no edge labels", async ({ page, request, shot }) => {
