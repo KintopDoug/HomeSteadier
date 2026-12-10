@@ -32,7 +32,7 @@ import {
   polygonDraft,
   selfIntersects,
 } from "../garden/polygonDraw";
-import { RULER_MIN_PX, lockAngle, rulerLength, snapRulerStart, type Ruler } from "../garden/ruler";
+import { RULER_MIN_PX, dragRulerEnd, lockAngle, moveRuler, rotateRuler, rulerLength, snapRulerStart, type Ruler } from "../garden/ruler";
 import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import {
   MAX_DIMENSION_M,
@@ -296,6 +296,15 @@ export class GardenViewModel {
   private panPointerId: number | null = null;
   private drawPointerId: number | null = null;
   private rulerPointerId: number | null = null;
+  /** An existing ruler being edited (#180): which part is dragged, and the ruler as it was when the drag began. */
+  rulerEdit: {
+    id: number;
+    kind: "start" | "end" | "move" | "rotate";
+    pointerId: number;
+    original: Ruler;
+    grab: Point;
+    snapped: boolean;
+  } | null = null;
   private nextRulerId = 1;
   private tap: { pointerId: number; start: Point; touch: boolean; moved: boolean } | null = null;
 
@@ -963,6 +972,41 @@ export class GardenViewModel {
     if (this.tool !== "ruler") this.selectBed(id);
   }
 
+  /** Pointer down on a handle of a placed ruler (Ruler tool only): an end, the centre (move) or the rotation handle. */
+  beginRulerEdit(id: number, kind: "start" | "end" | "move" | "rotate", pointerId: number, button: number, pos: Point) {
+    const ruler = this.rulers.find((r) => r.id === id);
+    if (!ruler || button !== 0 || this.tool !== "ruler" || this.pending || this.isSpaceDown || this.rulerDraft || this.rulerEdit) return;
+    this.rulerEdit = { id, kind, pointerId, original: ruler, grab: screenToWorld(pos, this.viewport), snapped: false };
+  }
+
+  private updateRulerEdit(pos: Point, shift: boolean) {
+    const edit = this.rulerEdit;
+    if (!edit) return;
+    const world = screenToWorld(pos, this.viewport);
+    let next: Ruler;
+    let snapped = false;
+    if (edit.kind === "move") {
+      next = moveRuler(edit.original, { x: world.x - edit.grab.x, y: world.y - edit.grab.y });
+    } else if (edit.kind === "rotate") {
+      next = rotateRuler(edit.original, world, shift);
+    } else {
+      ({ ruler: next, snapped } = dragRulerEnd(edit.original, edit.kind, world, this.beds.map((b) => b.placement), this.viewport.scale, shift));
+    }
+    this.rulerEdit = { ...edit, snapped };
+    this.rulers = this.rulers.map((r) => (r.id === edit.id ? next : r));
+  }
+
+  private finishRulerEdit(cancelled: boolean) {
+    const edit = this.rulerEdit;
+    this.rulerEdit = null;
+    if (!edit) return;
+    const current = this.rulers.find((r) => r.id === edit.id);
+    // A cancelled drag, or one that collapses the ruler to nothing, puts it back as it was.
+    if (current && (cancelled || rulerLength(current.start, current.end) * this.viewport.scale < RULER_MIN_PX)) {
+      this.rulers = this.rulers.map((r) => (r.id === edit.id ? edit.original : r));
+    }
+  }
+
   removeRuler(id: number) {
     this.rulers = this.rulers.filter((r) => r.id !== id);
   }
@@ -977,7 +1021,7 @@ export class GardenViewModel {
   }
 
   private beginRuler(id: number, pos: Point): boolean {
-    if (this.pending || this.pointers.size !== 1) return false;
+    if (this.pending || this.pointers.size !== 1 || this.rulerEdit) return false;
     const world = screenToWorld(pos, this.viewport);
     const { point, snapped } = snapRulerStart(world, this.beds.map((b) => b.placement), this.viewport.scale);
     this.rulerDraft = { start: point, end: point, snapped };
@@ -997,6 +1041,10 @@ export class GardenViewModel {
 
   /** Esc: abandons a drag in progress, or an unsaved draft. */
   escape() {
+    if (this.rulerEdit) {
+      this.finishRulerEdit(true);
+      return;
+    }
     if (this.rulerDraft) {
       this.rulerDraft = null;
       this.rulerPointerId = null;
@@ -1183,11 +1231,12 @@ export class GardenViewModel {
       if (this.pointers.size === 2) {
         this.tap = null;
         if (this.drawing || this.rulerDraft) this.cancelDrawing();
+        if (this.rulerEdit) this.finishRulerEdit(true);
         if (this.interaction) this.finishInteraction(true);
         this.startPinch();
         return true;
       }
-      if (this.interaction?.pointerId === id) return true;
+      if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id) return true;
       if (this.tool === "polygon" && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
         this.deselectOnEmptyPress();
         this.tap = { pointerId: id, start: pos, touch: true, moved: false };
@@ -1197,7 +1246,7 @@ export class GardenViewModel {
       if (this.tool === "rectangle" || this.tool === "circle" || this.tool === "ruler") return this.beginDraw(id, pos);
       return false;
     }
-    if (this.interaction?.pointerId === id) return true;
+    if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id) return true;
     if (button === 1 || (button === 0 && this.isSpaceDown)) {
       this.panPointerId = id;
       this.isPanning = true;
@@ -1255,6 +1304,8 @@ export class GardenViewModel {
       this.pinch = { distance, center };
     } else if (this.interaction?.pointerId === id) {
       this.updateInteraction(pos, shift);
+    } else if (this.rulerEdit?.pointerId === id) {
+      this.updateRulerEdit(pos, shift);
     } else if (this.rulerPointerId === id && this.rulerDraft) {
       const end = screenToWorld(pos, this.viewport);
       this.rulerDraft = { ...this.rulerDraft, end: shift ? lockAngle(this.rulerDraft.start, end) : end };
@@ -1277,6 +1328,7 @@ export class GardenViewModel {
       }
     }
     if (this.interaction?.pointerId === id) this.finishInteraction(cancelled);
+    if (this.rulerEdit?.pointerId === id) this.finishRulerEdit(cancelled);
     if (this.drawPointerId === id) {
       const draft = cancelled ? null : this.liveDraft;
       this.drawing = null;
@@ -1309,6 +1361,6 @@ export class GardenViewModel {
   }
 
   get isGesturing() {
-    return this.isPanning || this.pinch !== null || this.drawing !== null || this.rulerDraft !== null || this.interaction !== null;
+    return this.isPanning || this.pinch !== null || this.drawing !== null || this.rulerDraft !== null || this.rulerEdit !== null || this.interaction !== null;
   }
 }

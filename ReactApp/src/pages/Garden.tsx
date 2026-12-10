@@ -395,7 +395,7 @@ export const Garden = observer(() => {
                 </text>
               );
             })}
-            <Rulers viewModel={viewModel} system={session.unitSystem} />
+            <Rulers viewModel={viewModel} system={session.unitSystem} localPoint={localPoint} />
           </svg>
           {viewModel.isLoading && (
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
@@ -433,7 +433,7 @@ export const Garden = observer(() => {
           </Alert>
         )}
         <Typography variant="caption" color="text.secondary">
-          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it, and rulers are temporary. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it. Drag a ruler's end handles to resize it, its centre dot to move it, or its round handle to rotate it; rulers are temporary. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>

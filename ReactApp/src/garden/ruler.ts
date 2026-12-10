@@ -117,3 +117,50 @@ export const snapRulerStart = (
   if (best && bestD * scale <= thresholdPx) return { point: best, snapped: true };
   return { point: world, snapped: false };
 };
+
+export type RulerEnd = "start" | "end";
+
+/** Screen px between a ruler's centre and its rotation handle. */
+export const ROTATE_HANDLE_PX = 28;
+
+export const rulerMidpoint = (r: { start: Point; end: Point }): Point => ({ x: (r.start.x + r.end.x) / 2, y: (r.start.y + r.end.y) / 2 });
+
+/** The ruler translated by `delta` (world metres); length and angle are unchanged. */
+export const moveRuler = (r: Ruler, delta: Point): Ruler => ({
+  ...r,
+  start: { x: r.start.x + delta.x, y: r.start.y + delta.y },
+  end: { x: r.end.x + delta.x, y: r.end.y + delta.y },
+});
+
+/**
+ * Drags one end to `pointer`, leaving the other where it was. The dragged end snaps to a bed edge within
+ * `RULER_SNAP_PX`, or, with `lock`, is locked to 0°/45°/90° from the fixed end instead.
+ */
+export const dragRulerEnd = (
+  r: Ruler,
+  which: RulerEnd,
+  pointer: Point,
+  beds: BedPlacement[],
+  scale: number,
+  lock = false,
+): { ruler: Ruler; snapped: boolean } => {
+  const fixed = which === "start" ? r.end : r.start;
+  const { point, snapped } = lock ? { point: lockAngle(fixed, pointer), snapped: false } : snapRulerStart(pointer, beds, scale);
+  return { ruler: which === "start" ? { ...r, start: point } : { ...r, end: point }, snapped };
+};
+
+/**
+ * Rotates the ruler about its centre so its rotation handle (the point a quarter turn anticlockwise of the ruler's
+ * direction, on screen) faces `pointer`. Length and centre are unchanged. With `lock` the direction snaps to 0°/45°/90°.
+ */
+export const rotateRuler = (r: Ruler, pointer: Point, lock = false): Ruler => {
+  const c = rulerMidpoint(r);
+  if (pointer.x === c.x && pointer.y === c.y) return r;
+  const half = rulerLength(r.start, r.end) / 2;
+  let angle = Math.atan2(pointer.y - c.y, pointer.x - c.x) + Math.PI / 2;
+  if (lock) angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  const clean = (v: number) => (Math.abs(v) < 1e-12 ? 0 : v);
+  const dx = clean(Math.cos(angle)) * half;
+  const dy = clean(Math.sin(angle)) * half;
+  return { ...r, start: { x: c.x - dx, y: c.y - dy }, end: { x: c.x + dx, y: c.y + dy } };
+};

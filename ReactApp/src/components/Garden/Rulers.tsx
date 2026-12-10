@@ -1,6 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { worldToScreen, type Point, type Viewport } from "../../garden/gardenGeometry";
-import { rulerLength, rulerTicks, tickPlan, uprightAngleDeg } from "../../garden/ruler";
+import { ROTATE_HANDLE_PX, rulerLength, rulerTicks, tickPlan, uprightAngleDeg } from "../../garden/ruler";
 import { formatLength, type UnitSystem } from "../../garden/units";
 import type { GardenViewModel } from "../../viewModels/GardenViewModel";
 
@@ -19,6 +19,7 @@ const RulerShape = observer(({
   preview = false,
   snapped = false,
   onRemove,
+  onEdit,
 }: {
   id: string | number;
   start: Point;
@@ -28,6 +29,7 @@ const RulerShape = observer(({
   preview?: boolean;
   snapped?: boolean;
   onRemove?: () => void;
+  onEdit?: (kind: "start" | "end" | "move" | "rotate", e: React.PointerEvent) => void;
 }) => {
   const a = worldToScreen(start, viewport);
   const b = worldToScreen(end, viewport);
@@ -57,6 +59,31 @@ const RulerShape = observer(({
       <path d={cap(a) + cap(b)} {...stroke} fill="none" />
       <path d={tickPath} stroke={COLOR} strokeWidth={1} fill="none" />
       {snapped && <circle data-testid="ruler-snap-marker" cx={a.x} cy={a.y} r={6} fill="none" stroke={COLOR} strokeWidth={2} />}
+      {onEdit && (
+        <g>
+          <path
+            d={`M${mid.x} ${mid.y}L${mid.x - nx * ROTATE_HANDLE_PX} ${mid.y - ny * ROTATE_HANDLE_PX}`}
+            stroke={COLOR}
+            strokeWidth={1}
+            strokeDasharray="3 3"
+            fill="none"
+          />
+          {(
+            [
+              ["start", a, "Move ruler start", "ruler-handle-start"],
+              ["end", b, "Move ruler end", "ruler-handle-end"],
+              ["move", mid, "Move ruler", "ruler-handle-move"],
+              ["rotate", { x: mid.x - nx * ROTATE_HANDLE_PX, y: mid.y - ny * ROTATE_HANDLE_PX }, "Rotate ruler", "ruler-handle-rotate"],
+            ] as const
+          ).map(([kind, at, name, testid]) => (
+            <g key={kind} role="button" aria-label={name} data-testid={`${testid}-${id}`} style={{ cursor: kind === "move" ? "move" : "pointer" }} pointerEvents="all" onPointerDown={(e) => onEdit(kind, e)}>
+              <circle cx={at.x} cy={at.y} r={16} fill="transparent" />
+              <circle cx={at.x} cy={at.y} r={kind === "move" ? 6 : 5} fill={kind === "rotate" ? "#fff" : COLOR} stroke="#fff" strokeWidth={1.5} />
+              {kind === "rotate" && <circle cx={at.x} cy={at.y} r={5} fill="#fff" stroke={COLOR} strokeWidth={2} />}
+            </g>
+          ))}
+        </g>
+      )}
       <g transform={`translate(${mid.x} ${mid.y}) rotate(${angle})`}>
         <text
           data-testid={preview ? "ruler-preview-length" : `ruler-length-${id}`}
@@ -95,7 +122,7 @@ const RulerShape = observer(({
 });
 
 /** Every ruler, and the one being dragged out, drawn above beds, grids and dimension labels. */
-export const Rulers = observer(({ viewModel, system }: { viewModel: GardenViewModel; system: UnitSystem }) => (
+export const Rulers = observer(({ viewModel, system, localPoint }: { viewModel: GardenViewModel; system: UnitSystem; localPoint: (e: React.PointerEvent) => Point }) => (
   <g data-testid="rulers">
     {viewModel.rulers.map((r) => (
       <RulerShape
@@ -106,6 +133,7 @@ export const Rulers = observer(({ viewModel, system }: { viewModel: GardenViewMo
         viewport={viewModel.viewport}
         system={system}
         onRemove={() => viewModel.removeRuler(r.id)}
+        onEdit={viewModel.tool === "ruler" ? (kind, e) => viewModel.beginRulerEdit(r.id, kind, e.pointerId, e.button, localPoint(e)) : undefined}
       />
     ))}
     {viewModel.rulerDraft && (
