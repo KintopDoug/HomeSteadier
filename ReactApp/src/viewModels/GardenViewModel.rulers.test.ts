@@ -193,4 +193,71 @@ describe("rulers", () => {
     noApiCalls();
     expect(new GardenViewModel(2).rulers).toEqual([]);
   });
+
+  describe("editing placed rulers (#180)", () => {
+    const place = async () => {
+      const vm = await makeVm();
+      drag(vm, { x: 100, y: 400 }, { x: 300, y: 400 }); // 2 m ruler, y = 4 m
+      return vm;
+    };
+
+    it("drags one endpoint and updates the length live", async () => {
+      const vm = await place();
+      const id = vm.rulers[0].id;
+      vm.beginRulerEdit(id, "end", 2, 0, { x: 300, y: 400 });
+      vm.pointerDown(2, "mouse", 0, { x: 300, y: 400 });
+      vm.pointerMove(2, { x: 400, y: 400 });
+      expect(vm.rulers[0].start).toEqual({ x: 1, y: 4 });
+      expect(rulerLengthOf(vm)).toBeCloseTo(3, 9);
+      vm.pointerUp(2);
+      expect(vm.rulers).toHaveLength(1);
+      expect(rulerLengthOf(vm)).toBeCloseTo(3, 9);
+      noApiCalls();
+    });
+
+    it("moves the whole ruler without changing length or angle", async () => {
+      const vm = await place();
+      vm.beginRulerEdit(vm.rulers[0].id, "move", 2, 0, { x: 200, y: 400 });
+      vm.pointerDown(2, "mouse", 0, { x: 200, y: 400 });
+      vm.pointerMove(2, { x: 250, y: 450 });
+      vm.pointerUp(2);
+      expect(vm.rulers[0].start).toEqual({ x: 1.5, y: 4.5 });
+      expect(vm.rulers[0].end).toEqual({ x: 3.5, y: 4.5 });
+    });
+
+    it("rotates around the centre, and Shift locks the angle", async () => {
+      const vm = await place();
+      vm.beginRulerEdit(vm.rulers[0].id, "rotate", 2, 0, { x: 200, y: 372 });
+      vm.pointerDown(2, "mouse", 0, { x: 200, y: 372 });
+      vm.pointerMove(2, { x: 210, y: 200 }, true);
+      vm.pointerUp(2);
+      const r = vm.rulers[0];
+      expect(rulerLengthOf(vm)).toBeCloseTo(2, 9);
+      expect(r.start.y).toBeCloseTo(4, 9);
+      expect(r.end.y).toBeCloseTo(4, 9);
+      expect((r.start.x + r.end.x) / 2).toBeCloseTo(2, 9);
+    });
+
+    it("does not start a new ruler when a handle is pressed, and Esc restores the ruler", async () => {
+      const vm = await place();
+      const before = vm.rulers[0];
+      vm.beginRulerEdit(before.id, "move", 2, 0, { x: 200, y: 400 });
+      expect(vm.pointerDown(2, "mouse", 0, { x: 200, y: 400 })).toBe(true);
+      expect(vm.rulerDraft).toBeNull();
+      vm.pointerMove(2, { x: 300, y: 500 });
+      vm.handleKey(esc);
+      expect(vm.rulers).toEqual([before]);
+      vm.pointerUp(2);
+      expect(vm.rulers).toEqual([before]);
+    });
+
+    it("ignores handle presses unless the Ruler tool is active", async () => {
+      const vm = await place();
+      vm.setTool("select");
+      vm.beginRulerEdit(vm.rulers[0].id, "move", 2, 0, { x: 200, y: 400 });
+      expect(vm.rulerEdit).toBeNull();
+    });
+  });
 });
+
+const rulerLengthOf = (vm: GardenViewModel) => Math.hypot(vm.rulers[0].end.x - vm.rulers[0].start.x, vm.rulers[0].end.y - vm.rulers[0].start.y);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BedPlacement } from "./gardenGeometry";
 import { MAX_SCALE, MIN_SCALE } from "./gardenGeometry";
-import { MIN_TICK_PX, lockAngle, rulerLength, rulerTicks, snapRulerStart, tickPlan, uprightAngleDeg } from "./ruler";
+import { MIN_TICK_PX, dragRulerEnd, lockAngle, moveRuler, rotateRuler, rulerLength, rulerTicks, snapRulerStart, tickPlan, uprightAngleDeg } from "./ruler";
 import { METRES_PER_INCH } from "./units";
 
 describe("ruler length and angle", () => {
@@ -115,5 +115,61 @@ describe("snapping the start to a bed edge", () => {
     const b: BedPlacement = { ...rect, position: { x: 4.09, y: 0 } }; // left edge x = 2.09
     const r = snapRulerStart({ x: 2.06, y: 0 }, [a, b], scale);
     expect(r.point.x).toBeCloseTo(2.09, 9);
+  });
+});
+
+describe("editing a placed ruler", () => {
+  const r = { id: 1, start: { x: 0, y: 0 }, end: { x: 4, y: 0 } };
+
+  it("moves without changing length or angle", () => {
+    const m = moveRuler(r, { x: 2, y: 3 });
+    expect(m.start).toEqual({ x: 2, y: 3 });
+    expect(m.end).toEqual({ x: 6, y: 3 });
+    expect(rulerLength(m.start, m.end)).toBe(4);
+  });
+
+  it("drags one end and leaves the other", () => {
+    const { ruler, snapped } = dragRulerEnd(r, "end", { x: 3, y: 4 }, [], 100);
+    expect(snapped).toBe(false);
+    expect(ruler.start).toEqual({ x: 0, y: 0 });
+    expect(ruler.end).toEqual({ x: 3, y: 4 });
+    const s = dragRulerEnd(r, "start", { x: -1, y: 0 }, [], 100).ruler;
+    expect(s.end).toEqual({ x: 4, y: 0 });
+    expect(s.start).toEqual({ x: -1, y: 0 });
+  });
+
+  it("locks a dragged end to 45 degrees from the fixed end", () => {
+    const e = dragRulerEnd(r, "end", { x: 3, y: 3.2 }, [], 100, true).ruler.end;
+    expect(e.x).toBeCloseTo(e.y, 9);
+  });
+
+  it("snaps a dragged end to a bed edge", () => {
+    const bed: BedPlacement = { shape: { kind: "rectangle", width: 2, length: 2 }, position: { x: 10, y: 0 }, rotationDeg: 0 };
+    const out = dragRulerEnd(r, "end", { x: 8.98, y: 0.5 }, [bed], 100);
+    expect(out.snapped).toBe(true);
+    expect(out.ruler.end.x).toBeCloseTo(9, 9);
+  });
+
+  it("rotates about the centre keeping length", () => {
+    // handle faces up on screen (negative y) for a rightward ruler
+    const up = rotateRuler(r, { x: 2, y: -5 });
+    expect(up.start.x).toBeCloseTo(0, 9);
+    expect(up.end.x).toBeCloseTo(4, 9);
+    // handle turned to face right: the ruler becomes vertical, about the same centre
+    const right = rotateRuler(r, { x: 7, y: 0 });
+    expect(right.start.x).toBeCloseTo(2, 9);
+    expect(right.start.y).toBeCloseTo(-2, 9);
+    expect(right.end.y).toBeCloseTo(2, 9);
+    const turned = rotateRuler(r, { x: 7, y: -4 });
+    expect(rulerLength(turned.start, turned.end)).toBeCloseTo(4, 9);
+    expect((turned.start.x + turned.end.x) / 2).toBeCloseTo(2, 9);
+  });
+
+  it("locks rotation to 0, 45 and 90 degrees", () => {
+    const t = rotateRuler(r, { x: 2 + 1, y: -5 }, true); // handle ~ 11 degrees off vertical -> snaps to horizontal
+    expect(t.start.y).toBeCloseTo(0, 9);
+    expect(t.end.y).toBeCloseTo(0, 9);
+    const d = rotateRuler(r, { x: 2 + 5, y: -5.5 }, true);
+    expect(d.end.x - d.start.x).toBeCloseTo(d.end.y - d.start.y, 9);
   });
 });
