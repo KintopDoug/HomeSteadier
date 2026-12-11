@@ -13,6 +13,9 @@ public enum GardenStatus
     /// <summary>The bed doesn't exist in this garden (it may belong to another garden).</summary>
     BedNotFound,
 
+    /// <summary>The planting area doesn't exist in this bed (it may belong to another bed).</summary>
+    PlantingNotFound,
+
     /// <summary>The request body failed validation; <see cref="GardenResult{T}.Errors"/> names the fields.</summary>
     Invalid,
 }

@@ -18,4 +18,11 @@ public class GardenBedCropRepository : Repository<GardenBedCrop>, IGardenBedCrop
             .Where(c => c.GardenBedId == gardenBedId)
             .ToListAsync();
     }
+
+    public async Task<GardenBedCrop?> GetInBedAsync(int gardenBedId, int plantingId)
+    {
+        return await _context.Set<GardenBedCrop>()
+            .Include(c => c.CropType)
+            .FirstOrDefaultAsync(c => c.Id == plantingId && c.GardenBedId == gardenBedId);
+    }
 }

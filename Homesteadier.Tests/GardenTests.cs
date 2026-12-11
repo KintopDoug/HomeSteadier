@@ -364,8 +364,8 @@ public class GardenTests
             var crop = new CropType { Name = $"Crop {Guid.NewGuid():N}", Genus = "G", Family = "F" };
             db.CropTypes.Add(crop);
             await db.SaveChangesAsync();
-            db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = bed.Id, CropTypeId = crop.Id });
-            db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = other.Id, CropTypeId = crop.Id });
+            db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = bed.Id, CropTypeId = crop.Id, ShapeType = "rectangle", Geometry = "{\"width\":1,\"length\":1,\"x\":0,\"y\":0}" });
+            db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = other.Id, CropTypeId = crop.Id, ShapeType = "rectangle", Geometry = "{\"width\":1,\"length\":1,\"x\":0,\"y\":0}" });
             await db.SaveChangesAsync();
         }
 
@@ -393,7 +393,7 @@ public class GardenTests
         var crop = new CropType { Name = $"Crop {Guid.NewGuid():N}", Genus = "G", Family = "F" };
         db.CropTypes.Add(crop);
         await db.SaveChangesAsync();
-        db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = bed.Id, CropTypeId = crop.Id });
+        db.GardenBedCrops.Add(new GardenBedCrop { GardenBedId = bed.Id, CropTypeId = crop.Id, ShapeType = "rectangle", Geometry = "{\"width\":1,\"length\":1,\"x\":0,\"y\":0}" });
         await db.SaveChangesAsync();
 
         // Raw SQL, so no EF cascade semantics are involved: the FK itself is RESTRICT.
