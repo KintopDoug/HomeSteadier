@@ -18,6 +18,13 @@ public interface IGardenService
 
     /// <summary>Deletes the bed and its crop links in one transaction.</summary>
     Task<GardenResult<GardenBed>> DeleteBedAsync(int userId, int gardenId, int bedId);
+
+    Task<GardenResult<GardenBedCrop>> CreatePlantingAsync(int userId, int gardenId, int bedId, PlantingAreaRequest request);
+
+    Task<GardenResult<GardenBedCrop>> UpdatePlantingAsync(
+        int userId, int gardenId, int bedId, int plantingId, PlantingAreaRequest request);
+
+    Task<GardenResult<GardenBedCrop>> DeletePlantingAsync(int userId, int gardenId, int bedId, int plantingId);
 }
 
 internal class GardenService : IGardenService
@@ -27,17 +34,20 @@ internal class GardenService : IGardenService
     private readonly IGardenRepository _gardens;
     private readonly IGardenBedRepository _beds;
     private readonly IGardenBedCropRepository _bedCrops;
+    private readonly ICropTypeRepository _crops;
     private readonly IFarmAuthorizationService _authorization;
 
     public GardenService(
         IGardenRepository gardens,
         IGardenBedRepository beds,
         IGardenBedCropRepository bedCrops,
+        ICropTypeRepository crops,
         IFarmAuthorizationService authorization)
     {
         _gardens = gardens;
         _beds = beds;
         _bedCrops = bedCrops;
+        _crops = crops;
         _authorization = authorization;
     }
 
@@ -138,6 +148,107 @@ internal class GardenService : IGardenService
         await _beds.DeleteAsync(bed);
         await _beds.SaveChangesAsync();
         return GardenResult<GardenBed>.Succeeded(bed);
+    }
+
+    public async Task<GardenResult<GardenBedCrop>> CreatePlantingAsync(
+        int userId, int gardenId, int bedId, PlantingAreaRequest request)
+    {
+        var (bed, failure) = await AuthorizeBedAsync(userId, gardenId, bedId);
+        if (bed is null)
+        {
+            return GardenResult<GardenBedCrop>.Failed(failure);
+        }
+
+        var checkedPlanting = await ValidateAsync(request, bed);
+        if (checkedPlanting.Errors is not null)
+        {
+            return GardenResult<GardenBedCrop>.Invalid(checkedPlanting.Errors);
+        }
+
+        var planting = new GardenBedCrop { GardenBedId = bedId };
+        Apply(planting, checkedPlanting.Valid!, checkedPlanting.Crop!);
+        await _bedCrops.AddAsync(planting);
+        await _bedCrops.SaveChangesAsync();
+        return GardenResult<GardenBedCrop>.Succeeded(planting);
+    }
+
+    public async Task<GardenResult<GardenBedCrop>> UpdatePlantingAsync(
+        int userId, int gardenId, int bedId, int plantingId, PlantingAreaRequest request)
+    {
+        var (bed, failure) = await AuthorizeBedAsync(userId, gardenId, bedId);
+        if (bed is null)
+        {
+            return GardenResult<GardenBedCrop>.Failed(failure);
+        }
+
+        var planting = await _bedCrops.GetInBedAsync(bedId, plantingId);
+        if (planting is null)
+        {
+            return GardenResult<GardenBedCrop>.Failed(GardenStatus.PlantingNotFound);
+        }
+
+        var checkedPlanting = await ValidateAsync(request, bed);
+        if (checkedPlanting.Errors is not null)
+        {
+            return GardenResult<GardenBedCrop>.Invalid(checkedPlanting.Errors);
+        }
+
+        Apply(planting, checkedPlanting.Valid!, checkedPlanting.Crop!);
+        planting.UpdatedAt = DateTime.UtcNow;
+        await _bedCrops.SaveChangesAsync();
+        return GardenResult<GardenBedCrop>.Succeeded(planting);
+    }
+
+    public async Task<GardenResult<GardenBedCrop>> DeletePlantingAsync(
+        int userId, int gardenId, int bedId, int plantingId)
+    {
+        var (bed, failure) = await AuthorizeBedAsync(userId, gardenId, bedId);
+        if (bed is null)
+        {
+            return GardenResult<GardenBedCrop>.Failed(failure);
+        }
+
+        var planting = await _bedCrops.GetInBedAsync(bedId, plantingId);
+        if (planting is null)
+        {
+            return GardenResult<GardenBedCrop>.Failed(GardenStatus.PlantingNotFound);
+        }
+
+        await _bedCrops.DeleteAsync(planting);
+        await _bedCrops.SaveChangesAsync();
+        return GardenResult<GardenBedCrop>.Succeeded(planting);
+    }
+
+    private async Task<(GardenBed? Bed, GardenStatus Failure)> AuthorizeBedAsync(int userId, int gardenId, int bedId)
+    {
+        if (await AuthorizeAsync(userId, gardenId) is null)
+        {
+            return (null, GardenStatus.Forbidden);
+        }
+
+        var bed = await _beds.GetInGardenAsync(gardenId, bedId);
+        return bed is null ? (null, GardenStatus.BedNotFound) : (bed, GardenStatus.Success);
+    }
+
+    private async Task<(ValidPlanting? Valid, CropType? Crop, Dictionary<string, string[]>? Errors)> ValidateAsync(
+        PlantingAreaRequest request, GardenBed bed)
+    {
+        var (valid, errors) = PlantingAreaValidator.Validate(request, bed);
+        var crop = await _crops.GetByIdAsync(request.CropTypeId);
+        if (crop is null)
+        {
+            errors["cropTypeId"] = ["Crop not found."];
+        }
+
+        return errors.Count > 0 || valid is null ? (null, null, errors) : (valid, crop, null);
+    }
+
+    private static void Apply(GardenBedCrop planting, ValidPlanting valid, CropType crop)
+    {
+        planting.CropTypeId = crop.Id;
+        planting.CropType = crop;
+        planting.ShapeType = valid.ShapeType;
+        planting.Geometry = valid.GeometryJson;
     }
 
     /// <summary>The garden if it exists and the user belongs to its farm; otherwise null.</summary>

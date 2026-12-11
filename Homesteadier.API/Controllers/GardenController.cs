@@ -93,10 +93,54 @@ public class GardenController : ControllerBase
         return result.Status == GardenStatus.Success ? NoContent() : Map(result);
     }
 
+    [HttpPost("{gardenId:int}/beds/{bedId:int}/plantings")]
+    public async Task<ActionResult<PlantingAreaResponse>> CreatePlanting(
+        int gardenId, int bedId, PlantingAreaRequest request)
+    {
+        var userId = User.UserId();
+        if (userId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _gardenService.CreatePlantingAsync(userId.Value, gardenId, bedId, request);
+        return result.Status == GardenStatus.Success
+            ? CreatedAtAction(nameof(GetBeds), new { gardenId }, PlantingAreaResponse.FromEntity(result.Value))
+            : Map(result);
+    }
+
+    [HttpPut("{gardenId:int}/beds/{bedId:int}/plantings/{plantingId:int}")]
+    public async Task<ActionResult<PlantingAreaResponse>> UpdatePlanting(
+        int gardenId, int bedId, int plantingId, PlantingAreaRequest request)
+    {
+        var userId = User.UserId();
+        if (userId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _gardenService.UpdatePlantingAsync(userId.Value, gardenId, bedId, plantingId, request);
+        return result.Status == GardenStatus.Success ? Ok(PlantingAreaResponse.FromEntity(result.Value)) : Map(result);
+    }
+
+    [HttpDelete("{gardenId:int}/beds/{bedId:int}/plantings/{plantingId:int}")]
+    public async Task<IActionResult> DeletePlanting(int gardenId, int bedId, int plantingId)
+    {
+        var userId = User.UserId();
+        if (userId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await _gardenService.DeletePlantingAsync(userId.Value, gardenId, bedId, plantingId);
+        return result.Status == GardenStatus.Success ? NoContent() : Map(result);
+    }
+
     private ActionResult Map<T>(GardenResult<T> result) where T : class => result.Status switch
     {
         GardenStatus.Forbidden => Forbid(),
         GardenStatus.BedNotFound => NotFound(new { message = "Bed not found." }),
+        GardenStatus.PlantingNotFound => NotFound(new { message = "Planting not found." }),
         GardenStatus.Invalid => ValidationProblem(new ValidationProblemDetails(
             result.Errors.ToDictionary(e => e.Key, e => e.Value))),
         _ => StatusCode(StatusCodes.Status500InternalServerError),

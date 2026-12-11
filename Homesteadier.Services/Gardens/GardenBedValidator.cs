@@ -154,15 +154,15 @@ internal static class GardenBedValidator
         }
     }
 
-    private static decimal Cross(GardenPoint o, GardenPoint a, GardenPoint b) =>
+    internal static decimal Cross(GardenPoint o, GardenPoint a, GardenPoint b) =>
         (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
 
-    private static bool OnSegment(GardenPoint a, GardenPoint b, GardenPoint p) =>
+    internal static bool OnSegment(GardenPoint a, GardenPoint b, GardenPoint p) =>
         Math.Min(a.X, b.X) <= p.X && p.X <= Math.Max(a.X, b.X)
         && Math.Min(a.Y, b.Y) <= p.Y && p.Y <= Math.Max(a.Y, b.Y);
 
     /// <summary>True when segments ab and cd share any point (touching and overlapping count).</summary>
-    private static bool SegmentsIntersect(GardenPoint a, GardenPoint b, GardenPoint c, GardenPoint d)
+    internal static bool SegmentsIntersect(GardenPoint a, GardenPoint b, GardenPoint c, GardenPoint d)
     {
         var d1 = Math.Sign(Cross(a, b, c));
         var d2 = Math.Sign(Cross(a, b, d));

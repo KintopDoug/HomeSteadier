@@ -34,6 +34,8 @@ public class GardenBedResponse
 
     public DateTime UpdatedAt { get; set; }
 
+    public List<PlantingAreaResponse> Plantings { get; set; } = [];
+
     /// <summary>The JSON stored in garden_bed.geometry for a geometry that has already been validated.</summary>
     public static string SerializeGeometry(GardenBedGeometry geometry) =>
         JsonSerializer.Serialize(geometry, GeometryJson);
@@ -51,5 +53,6 @@ public class GardenBedResponse
         RotationDeg = bed.RotationDeg,
         CreatedAt = bed.CreatedAt,
         UpdatedAt = bed.UpdatedAt,
+        Plantings = bed.GardenBedCrops.OrderBy(c => c.Id).Select(PlantingAreaResponse.FromEntity).ToList(),
     };
 }

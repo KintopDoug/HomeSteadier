@@ -241,8 +241,20 @@ public partial class HomesteadierDbContext : DbContext
             entity.HasIndex(e => e.GardenBedId, "ix_garden_bed_crops_garden_bed_id");
 
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("created_at");
             entity.Property(e => e.CropTypeId).HasColumnName("crop_type_id");
             entity.Property(e => e.GardenBedId).HasColumnName("garden_bed_id");
+            entity.Property(e => e.Geometry)
+                .HasColumnType("jsonb")
+                .HasColumnName("geometry");
+            entity.Property(e => e.ShapeType)
+                .HasMaxLength(20)
+                .HasColumnName("shape_type");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP")
+                .HasColumnName("updated_at");
 
             entity.HasOne(d => d.CropType).WithMany(p => p.GardenBedCrops)
                 .HasForeignKey(d => d.CropTypeId)
