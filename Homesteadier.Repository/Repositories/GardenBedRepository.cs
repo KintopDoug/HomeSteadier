@@ -16,6 +16,7 @@ public class GardenBedRepository : Repository<GardenBed>, IGardenBedRepository
     {
         return await _context.Set<GardenBed>()
             .AsNoTracking()
+            .Include(b => b.GardenBedCrops).ThenInclude(c => c.CropType)
             .Where(b => b.GardenId == gardenId)
             .OrderBy(b => b.Id)
             .ToListAsync();
@@ -24,6 +25,7 @@ public class GardenBedRepository : Repository<GardenBed>, IGardenBedRepository
     public async Task<GardenBed?> GetInGardenAsync(int gardenId, int bedId)
     {
         return await _context.Set<GardenBed>()
+            .Include(b => b.GardenBedCrops).ThenInclude(c => c.CropType)
             .FirstOrDefaultAsync(b => b.Id == bedId && b.GardenId == gardenId);
     }
 }

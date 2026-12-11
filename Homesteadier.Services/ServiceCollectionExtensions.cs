@@ -47,6 +47,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddGardenServices(this IServiceCollection services)
     {
         services.AddScoped<IGardenService, GardenService>();
+        services.AddScoped<Crops.ICropService, Crops.CropService>();
         return services;
     }
 
