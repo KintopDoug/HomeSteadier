@@ -17,13 +17,14 @@ import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { ROTATION_HANDLE_OFFSET_PX } from "../viewModels/GardenViewModel";
-import { bedLabelPoint, worldToScreen, zoomPercent } from "../garden/gardenGeometry";
+import { bedLabelPoint, localToWorld, polygonLabelPoint, worldToScreen, zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
 import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
 import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
 import { BedDimensionLabels } from "../components/Garden/BedDimensionLabels";
+import { PlantingLayer } from "../components/Garden/PlantingLayer";
 import { Rulers } from "../components/Garden/Rulers";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
 import { session } from "../stores/SessionStore";
@@ -245,6 +246,7 @@ export const Garden = observer(() => {
                     }}
                   >
                     <BedShapeElement bed={bed} selected={selected} overlapping={viewModel.overlappingBedIds.has(bed.id)} />
+                    <PlantingLayer viewModel={viewModel} bed={bed} localPoint={localPoint} />
                     {viewModel.gridVisible && <BedGrid bed={bed} system={session.unitSystem} />}
                   </g>
                 );
@@ -395,6 +397,30 @@ export const Garden = observer(() => {
                 </text>
               );
             })}
+            {viewModel.beds.flatMap((bed) =>
+              bed.plantings.map((p) => {
+                const at = worldToScreen(
+                  localToWorld(p.shape.kind === "rectangle" ? { x: p.shape.x, y: p.shape.y } : polygonLabelPoint(p.shape.vertices), bed.placement),
+                  viewport,
+                );
+                return (
+                  <text
+                    key={`planting-${p.id}`}
+                    data-testid={`planting-label-${p.id}`}
+                    x={at.x}
+                    y={at.y}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize={12}
+                    fontStyle="italic"
+                    fill="#2f3d1a"
+                    pointerEvents="none"
+                  >
+                    {p.cropName}
+                  </text>
+                );
+              }),
+            )}
             <Rulers viewModel={viewModel} system={session.unitSystem} localPoint={localPoint} />
           </svg>
           {viewModel.isLoading && (
@@ -433,7 +459,7 @@ export const Garden = observer(() => {
           </Alert>
         )}
         <Typography variant="caption" color="text.secondary">
-          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it. Drag a ruler's end handles to resize it, its centre dot to move it, or its round handle to rotate it; rulers are temporary. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it. Drag a ruler's end handles to resize it, its centre dot to move it, or its round handle to rotate it; rulers are temporary. Select a bed, search for a crop in its panel and use Draw rectangle or Draw polygon to mark where it grows; drag a planting area to move it. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
         </Typography>
       </Stack>
     </div>
