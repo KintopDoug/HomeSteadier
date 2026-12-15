@@ -96,6 +96,7 @@ export const PlantingSection = observer(({ viewModel, bed }: { viewModel: Garden
         isOptionEqualToValue={(a, b) => a.id === b.id}
         onInputChange={(_, text, reason) => {
           if (reason === "input") search.setQuery(text);
+          else search.showText(text);
         }}
         onChange={(_, value) => viewModel.setPlantingCrop(value)}
         renderInput={(params) => (
