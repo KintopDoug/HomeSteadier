@@ -59,6 +59,14 @@ describe("CropSearchViewModel", () => {
     expect(vm.options).toEqual([]);
   });
 
+  it("showText changes the box without searching", async () => {
+    const vm = new CropSearchViewModel();
+    vm.setQuery("tom");
+    vm.showText("Tomato");
+    await vi.advanceTimersByTimeAsync(CROP_SEARCH_DEBOUNCE_MS * 2);
+    expect(vm.query).toBe("Tomato");
+  });
+
   it("dispose cancels a pending search", async () => {
     const vm = new CropSearchViewModel();
     vm.setQuery("tom");

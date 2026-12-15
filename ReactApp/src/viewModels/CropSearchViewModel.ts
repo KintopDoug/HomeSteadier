@@ -54,6 +54,12 @@ export class CropSearchViewModel {
     }, CROP_SEARCH_DEBOUNCE_MS);
   }
 
+  /** The box shows `text` because a crop was picked or cleared: no search needed, the list stays as it is. */
+  showText(text: string) {
+    this.query = text;
+    this.cancelTimer();
+  }
+
   private cancelTimer() {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
