@@ -56,18 +56,34 @@ import {
   record,
   redone,
   remapBedId,
+  remapPlantingId,
   skipRedo,
   skipUndo,
   undone,
   type History,
   type HistoryEntry,
 } from "../garden/history";
+import {
+  clonePlanting,
+  outlineInsideBed,
+  plantingInsideBed,
+  pointInBed,
+  samePlantingShape,
+  toPlantingArea,
+  toPlantingRequest,
+  translatePlanting,
+  type CropOption,
+  type PlantingArea,
+  type PlantingShape,
+} from "../garden/planting";
 
 export interface GardenBed {
   id: number;
   name: string;
   sunlightHours: number;
   placement: BedPlacement;
+  /** Crop planting areas inside the bed (#184), in bed-local coordinates. */
+  plantings: PlantingArea[];
 }
 
 /** The editable, non-geometric details of a bed. */
@@ -96,7 +112,7 @@ export interface BedState {
   details: BedDetails;
 }
 
-type BedHistoryEntry = HistoryEntry<GardenBed, BedState>;
+type BedHistoryEntry = HistoryEntry<GardenBed, BedState, PlantingArea>;
 
 export type BedSaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -129,7 +145,12 @@ const samePlacement = (a: BedPlacement, b: BedPlacement) =>
 
 const detailsOf = (bed: GardenBed): BedDetails => ({ name: bed.name, sunlightHours: bed.sunlightHours });
 
-const cloneBed = (bed: GardenBed): GardenBed => ({ ...detailsOf(bed), id: bed.id, placement: clonePlacement(bed.placement) });
+const cloneBed = (bed: GardenBed): GardenBed => ({
+  ...detailsOf(bed),
+  id: bed.id,
+  placement: clonePlacement(bed.placement),
+  plantings: bed.plantings.map(clonePlanting),
+});
 
 const toRequest = (name: string, sunlightHours: number, placement: BedPlacement): GardenBedRequest => ({
   name,
@@ -186,6 +207,7 @@ export const toGardenBed = (bed: GardenBedResponse): GardenBed | null => {
       position: { x: toNumber(bed.positionX), y: toNumber(bed.positionY) },
       rotationDeg: toNumber(bed.rotationDeg),
     },
+    plantings: (bed.plantings ?? []).map(toPlantingArea).filter((p): p is PlantingArea => p !== null),
   };
 };
 
@@ -268,7 +290,7 @@ export class GardenViewModel {
   deletions: BedDeletion[] = [];
 
   /** Undo/redo steps for this session and garden (#85). Replaced, never mutated; see garden/history.ts. */
-  history: History<GardenBed, BedState> = emptyHistory();
+  history: History<GardenBed, BedState, PlantingArea> = emptyHistory();
   /** True while an undo or redo is being applied to the API. */
   isUndoing = false;
   /** Why the last undo/redo was skipped, shown without blocking. */
@@ -282,6 +304,26 @@ export class GardenViewModel {
   confirmingDelete = false;
   isDeleting = false;
   deleteError: string | null = null;
+
+  // ---- planting areas (#184) ----
+  /** The crop picked in the search box; new areas are drawn with it. */
+  plantingCrop: CropOption | null = null;
+  /** Set while the user draws a planting area inside the selected bed. */
+  plantingDraw: "rectangle" | "polygon" | null = null;
+  /** The rectangle drag in progress, in bed-local metres. */
+  plantingDrag: { start: Point; end: Point } | null = null;
+  /** Corners placed so far of a polygon planting area, bed-local. */
+  plantingVertices: Point[] = [];
+  plantingCursor: Point | null = null;
+  plantingShift = false;
+  /** Why the last planting draft or move was refused, until the next valid action. */
+  plantingRefusal: string | null = null;
+  /** Why the last planting save failed. */
+  plantingError: string | null = null;
+  selectedPlantingId: number | null = null;
+  isSavingPlanting = false;
+  private plantingPointerId: number | null = null;
+  private plantingMove: { bedId: number; plantingId: number; pointerId: number; start: Point; before: PlantingArea } | null = null;
 
   private interaction: Interaction | null = null;
   private lastSaved = new Map<number, BedPlacement>();
@@ -358,7 +400,13 @@ export class GardenViewModel {
 
   // ---- selection ----
   selectBed(id: number | null) {
-    if (id !== this.selectedBedId) this.confirmingDelete = false;
+    if (id !== this.selectedBedId) {
+      this.confirmingDelete = false;
+      this.cancelPlantingDraw();
+      this.selectedPlantingId = null;
+      this.plantingRefusal = null;
+      this.plantingError = null;
+    }
     this.selectedBedId = id;
     this.selectedVertex = null;
     this.vertexMenu = null;
@@ -407,7 +455,9 @@ export class GardenViewModel {
   beginMove(bedId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
     const bed = this.beds.find((b) => b.id === bedId);
     if (!bed || this.pending || this.isSpaceDown || button !== 0 || this.polygonVertices.length > 0 || this.tool === "ruler") return;
+    if (this.plantingDraw || this.plantingMove) return;
     if (pointerType === "touch" && this.pointers.size > 0) return;
+    this.selectedPlantingId = null;
     if (bedId !== this.selectedBedId) this.selectBed(bedId);
     this.interaction = {
       kind: "move",
@@ -426,14 +476,15 @@ export class GardenViewModel {
   /** Pointer down on the rotation handle of the selected bed. */
   beginRotate(pointerId: number, button: number) {
     const bed = this.selectedBed;
-    if (!bed || button !== 0 || this.pending || this.interaction || this.tool === "ruler") return;
+    if (!bed || button !== 0 || this.pending || this.interaction || this.tool === "ruler" || this.plantingDraw || this.plantingMove) return;
     this.interaction = { kind: "rotate", bedId: bed.id, pointerId, before: clonePlacement(bed.placement) };
   }
 
   /** Pointer down on a shape handle (a rectangle edge or corner, the circle's radius, or a polygon corner) of the selected bed. */
   beginHandle(handle: HandleId, pointerId: number, button: number) {
     const bed = this.selectedBed;
-    if (!bed || button !== 0 || this.pending || this.interaction || this.isSpaceDown || this.tool === "ruler") return;
+    if (!bed || button !== 0 || this.pending || this.interaction || this.isSpaceDown || this.tool === "ruler" || this.plantingDraw || this.plantingMove) return;
+    this.selectedPlantingId = null;
     this.editRefusal = null;
     this.vertexMenu = null;
     this.selectedVertex = handle.kind === "vertex" ? handle.index : null;
@@ -769,7 +820,7 @@ export class GardenViewModel {
 
   /** Undo/redo wait while anything is being saved, so the step they apply is the one the user sees. */
   private get historyBlocked() {
-    return this.isUndoing || this.isSaving || this.isDeleting || this.pending !== null || this.interaction !== null || this.inFlight.size > 0 || this.polygonVertices.length > 0;
+    return this.isUndoing || this.isSaving || this.isDeleting || this.pending !== null || this.interaction !== null || this.inFlight.size > 0 || this.polygonVertices.length > 0 || this.isSavingPlanting || this.plantingMove !== null;
   }
 
   dismissHistoryMessage() {
@@ -796,6 +847,9 @@ export class GardenViewModel {
         if (direction === "undo") this.history = undone(this.history, replacement);
         else this.history = redone(this.history, replacement);
         if (replacement && replacement.bedId !== entry.bedId) this.history = remapBedId(this.history, entry.bedId, replacement.bedId);
+        if (replacement?.plantingId !== undefined && entry.plantingId !== undefined && replacement.plantingId !== entry.plantingId) {
+          this.history = remapPlantingId(this.history, replacement.bedId, entry.plantingId, replacement.plantingId);
+        }
       });
       return true;
     } catch (error) {
@@ -813,6 +867,9 @@ export class GardenViewModel {
 
   /** Applies one entry in one direction, saving it to the API. Throws when it cannot be applied. Returns an updated entry when the bed got a new id. */
   private async apply(entry: BedHistoryEntry, direction: "undo" | "redo", gardenId: number): Promise<BedHistoryEntry | undefined> {
+    if (entry.kind === "plantingCreate" || entry.kind === "plantingDelete" || entry.kind === "plantingEdit") {
+      return this.applyPlanting(entry, direction, gardenId);
+    }
     // create is undone by deleting; delete is undone by creating (and the reverse for redo).
     const removes = (entry.kind === "create") === (direction === "undo");
     if (entry.kind !== "edit") {
@@ -846,6 +903,44 @@ export class GardenViewModel {
       this.lastSaved.set(bed.id, clonePlacement(target.placement));
       this.lastSavedDetails.set(bed.id, { ...target.details });
       this.selectBed(bed.id);
+    });
+    return undefined;
+  }
+
+  /** Applies a planting entry (#184): create/delete swap places on undo, and a re-created area gets a new id. */
+  private async applyPlanting(entry: BedHistoryEntry, direction: "undo" | "redo", gardenId: number): Promise<BedHistoryEntry | undefined> {
+    const bed = this.beds.find((b) => b.id === entry.bedId);
+    if (!bed) throw new Error("That bed no longer exists.");
+    if (entry.kind !== "plantingEdit") {
+      const removes = (entry.kind === "plantingCreate") === (direction === "undo");
+      if (removes) {
+        if (!bed.plantings.some((p) => p.id === entry.plantingId)) throw new Error("That planting area no longer exists.");
+        await GardenApi.deletePlantingAsync(gardenId, bed.id, entry.plantingId!);
+        runInAction(() => {
+          bed.plantings = bed.plantings.filter((p) => p.id !== entry.plantingId);
+          if (this.selectedPlantingId === entry.plantingId) this.selectedPlantingId = null;
+          this.selectBed(bed.id);
+        });
+        return undefined;
+      }
+      const source = entry.planting!;
+      const created = toPlantingArea(await GardenApi.createPlantingAsync(gardenId, bed.id, toPlantingRequest(source.cropTypeId, source.shape)));
+      if (!created) throw new Error("The planting area could not be re-created.");
+      runInAction(() => {
+        bed.plantings.push(created);
+        this.selectBed(bed.id);
+        this.selectedPlantingId = created.id;
+      });
+      return { ...entry, plantingId: created.id, planting: clonePlanting(created) };
+    }
+    const item = bed.plantings.find((p) => p.id === entry.plantingId);
+    if (!item) throw new Error("That planting area no longer exists.");
+    const target = (direction === "undo" ? entry.beforePlanting : entry.afterPlanting)!;
+    const updated = toPlantingArea(await GardenApi.updatePlantingAsync(gardenId, bed.id, item.id, toPlantingRequest(target.cropTypeId, target.shape)));
+    runInAction(() => {
+      Object.assign(item, clonePlanting(updated ?? target), { id: item.id, bedId: bed.id });
+      this.selectBed(bed.id);
+      this.selectedPlantingId = item.id;
     });
     return undefined;
   }
@@ -1030,6 +1125,7 @@ export class GardenViewModel {
   }
 
   cancelDrawing() {
+    this.cancelPlantingDraw();
     this.rulerDraft = null;
     this.rulerPointerId = null;
     this.clearPolygon();
@@ -1050,11 +1146,19 @@ export class GardenViewModel {
       this.rulerPointerId = null;
       return;
     }
+    if (this.plantingMove) {
+      this.finishPlantingMove(true);
+      return;
+    }
     if (this.interaction) {
       this.finishInteraction(true);
       return;
     }
-    if (this.isSaving) return;
+    if (this.plantingDraw && (this.plantingDrag || this.plantingVertices.length > 0)) {
+      this.clearPlantingDraft();
+      return;
+    }
+    if (this.isSaving || this.isSavingPlanting) return;
     this.cancelDrawing();
   }
 
@@ -1103,6 +1207,332 @@ export class GardenViewModel {
     } finally {
       runInAction(() => {
         this.isSaving = false;
+      });
+    }
+  }
+
+  // ---- planting areas (#184) ----
+  /** A world-space screen position as a point in the bed's own coordinates, so rotated beds need no special case. */
+  private toBedLocal(bed: GardenBed, pos: Point): Point {
+    return worldToLocal(screenToWorld(pos, this.viewport), bed.placement);
+  }
+
+  setPlantingCrop(crop: CropOption | null) {
+    this.plantingCrop = crop;
+    if (!crop) this.cancelPlantingDraw();
+  }
+
+  /** Enters planting-draw mode for the selected bed. Needs a crop to be picked first. */
+  startPlantingDraw(shape: "rectangle" | "polygon"): boolean {
+    if (!this.selectedBed || !this.plantingCrop || this.pending || this.interaction || this.isSavingPlanting) return false;
+    this.cancelDrawing();
+    this.tool = "select";
+    this.plantingDraw = shape;
+    this.selectedPlantingId = null;
+    this.plantingRefusal = null;
+    this.plantingError = null;
+    return true;
+  }
+
+  /** Leaves planting-draw mode and drops any draft. */
+  cancelPlantingDraw() {
+    this.plantingDraw = null;
+    this.clearPlantingDraft();
+  }
+
+  private clearPlantingDraft() {
+    this.plantingDrag = null;
+    this.plantingPointerId = null;
+    this.plantingVertices = [];
+    this.plantingCursor = null;
+    this.plantingShift = false;
+    this.plantingRefusal = null;
+    if (this.plantingDraw === "polygon") this.tap = null;
+  }
+
+  private beginPlantingGesture(id: number, pos: Point, touch: boolean): boolean {
+    const bed = this.selectedBed;
+    if (!bed) return false;
+    if (this.plantingDraw === "rectangle") {
+      const local = this.toBedLocal(bed, pos);
+      this.plantingDrag = { start: local, end: local };
+      this.plantingPointerId = id;
+      this.plantingRefusal = null;
+      return true;
+    }
+    this.tap = { pointerId: id, start: pos, touch, moved: false };
+    return !touch;
+  }
+
+  /** The rectangle for the drag in progress (null while it is under one snap step). */
+  get plantingLiveShape(): PlantingShape | null {
+    if (!this.plantingDrag || this.plantingDraw !== "rectangle") return null;
+    const draft = DRAW_TOOLS.rectangle.fromDrag(this.plantingDrag.start, this.plantingDrag.end, this.unitSystem);
+    if (!draft || draft.shape.kind !== "rectangle") return null;
+    return { kind: "rectangle", x: draft.position.x, y: draft.position.y, width: draft.shape.width, length: draft.shape.length };
+  }
+
+  /** Is the draft being dragged inside the bed? The canvas tints it red when not. */
+  get plantingLiveValid(): boolean {
+    const bed = this.selectedBed;
+    const shape = this.plantingLiveShape;
+    return !bed || !shape || plantingInsideBed(shape, bed.placement.shape);
+  }
+
+  private finishPlantingDrag(cancelled: boolean) {
+    const shape = cancelled ? null : this.plantingLiveShape;
+    const bed = this.selectedBed;
+    this.plantingDrag = null;
+    this.plantingPointerId = null;
+    if (!shape || !bed) return;
+    if (!plantingInsideBed(shape, bed.placement.shape)) {
+      this.plantingRefusal = "The planting area must lie inside the bed. Nothing was saved.";
+      return;
+    }
+    this.plantingRefusal = null;
+    void this.savePlanting(shape);
+  }
+
+  /** The next corner of the polygon area if the pointer were clicked now, with whether it would close it and whether it is allowed. */
+  get plantingPolygonPreview(): { point: Point; length: number; closing: boolean; valid: boolean; reason: string | null } | null {
+    const bed = this.selectedBed;
+    const placed = this.plantingVertices;
+    if (!bed || this.plantingDraw !== "polygon" || placed.length === 0 || !this.plantingCursor) return null;
+    const last = placed[placed.length - 1];
+    const first = placed[0];
+    const nearFirst =
+      placed.length >= MIN_POLYGON_VERTICES &&
+      Math.hypot(this.plantingCursor.x - first.x, this.plantingCursor.y - first.y) * this.viewport.scale <= POLYGON_CLOSE_RADIUS_PX;
+    const point = nearFirst ? first : nextPolygonPoint(placed, this.plantingCursor, this.plantingShift, this.unitSystem);
+    let reason: string | null = null;
+    if (nearFirst) {
+      if (!canClose(placed)) reason = "Closing here would make the edges cross.";
+      else if (!outlineInsideBed(placed, bed.placement.shape)) reason = "The planting area must lie inside the bed.";
+    } else if (!pointInBed(point, bed.placement.shape)) {
+      reason = "That corner is outside the bed.";
+    } else if (!canAddVertex(placed, point)) {
+      reason = placed.length >= MAX_POLYGON_VERTICES ? `A polygon can have at most ${MAX_POLYGON_VERTICES} corners. Press Enter to finish it.` : "That corner would make the edges cross.";
+    }
+    return { point, length: Math.hypot(point.x - last.x, point.y - last.y), closing: nearFirst, valid: reason === null, reason };
+  }
+
+  private plantingTap(local: Point) {
+    const bed = this.selectedBed;
+    if (!bed) return;
+    this.plantingCursor = local;
+    if (this.plantingVertices.length === 0) {
+      const first = nextPolygonPoint([], local, false, this.unitSystem);
+      if (!pointInBed(first, bed.placement.shape)) {
+        this.plantingRefusal = "That corner is outside the bed.";
+        return;
+      }
+      this.plantingVertices = [first];
+      this.plantingRefusal = null;
+      return;
+    }
+    const preview = this.plantingPolygonPreview;
+    if (!preview) return;
+    if (!preview.valid) {
+      this.plantingRefusal = preview.reason;
+    } else if (preview.closing) {
+      this.closePlantingPolygon();
+    } else {
+      this.plantingVertices.push(preview.point);
+      this.plantingRefusal = null;
+    }
+  }
+
+  /** Enter (or clicking the first corner): finishes the polygon area and saves it, unless it leaves the bed. */
+  closePlantingPolygon() {
+    const bed = this.selectedBed;
+    const placed = this.plantingVertices;
+    if (!bed || placed.length === 0) return;
+    if (placed.length < MIN_POLYGON_VERTICES) {
+      this.plantingRefusal = `A polygon needs at least ${MIN_POLYGON_VERTICES} corners.`;
+      return;
+    }
+    if (!canClose(placed)) {
+      this.plantingRefusal = "Closing here would make the edges cross.";
+      return;
+    }
+    const shape: PlantingShape = { kind: "polygon", vertices: placed.map((v) => ({ x: v.x, y: v.y })) };
+    if (!plantingInsideBed(shape, bed.placement.shape)) {
+      this.plantingRefusal = "The planting area must lie inside the bed. Nothing was saved.";
+      return;
+    }
+    this.clearPlantingDraft();
+    void this.savePlanting(shape);
+  }
+
+  /** Creates a planting area with the picked crop in the selected bed. Resolves true when it was saved. */
+  async savePlanting(shape: PlantingShape): Promise<boolean> {
+    const bed = this.selectedBed;
+    const crop = this.plantingCrop;
+    const gardenId = this.garden?.id;
+    if (!bed || !crop || gardenId === undefined || this.isSavingPlanting) return false;
+    if (!plantingInsideBed(shape, bed.placement.shape)) {
+      this.plantingRefusal = "The planting area must lie inside the bed. Nothing was saved.";
+      return false;
+    }
+    this.isSavingPlanting = true;
+    this.plantingError = null;
+    try {
+      const created = toPlantingArea(await GardenApi.createPlantingAsync(toNumber(gardenId), bed.id, toPlantingRequest(crop.id, shape)));
+      if (!created) throw new Error("The planting area could not be read.");
+      runInAction(() => {
+        bed.plantings.push(created);
+        this.selectedPlantingId = created.id;
+        this.history = record(this.history, { kind: "plantingCreate", bedId: bed.id, plantingId: created.id, planting: clonePlanting(created) });
+        this.cancelPlantingDraw();
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        this.plantingError = getApiErrorMessage(error, "Unable to save the planting area. Please try again.");
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isSavingPlanting = false;
+      });
+    }
+  }
+
+  selectPlanting(id: number | null) {
+    if (id !== null && !this.selectedBed?.plantings.some((p) => p.id === id)) return;
+    this.selectedPlantingId = id;
+    if (id !== null) this.selectedVertex = null;
+  }
+
+  get selectedPlanting(): PlantingArea | null {
+    return this.selectedBed?.plantings.find((p) => p.id === this.selectedPlantingId) ?? null;
+  }
+
+  /** Plantings of the selected bed that stick out of it (after the bed was reshaped or moved under them). */
+  get plantingsOutsideBed(): PlantingArea[] {
+    const bed = this.selectedBed;
+    return bed ? bed.plantings.filter((p) => !plantingInsideBed(p.shape, bed.placement.shape)) : [];
+  }
+
+  /** Pointer down on a planting area of the selected bed (Select tool): selects it and starts a move. */
+  beginPlantingMove(bedId: number, plantingId: number, pointerId: number, pointerType: string, button: number, pos: Point) {
+    const bed = this.selectedBed;
+    if (!bed || bed.id !== bedId || button !== 0 || this.pending || this.isSpaceDown || this.plantingDraw || this.interaction || this.plantingMove) return;
+    if (this.tool !== "select" || this.isSavingPlanting || this.polygonVertices.length > 0) return;
+    if (pointerType === "touch" && this.pointers.size > 0) return;
+    const planting = bed.plantings.find((p) => p.id === plantingId);
+    if (!planting) return;
+    this.selectPlanting(plantingId);
+    this.plantingRefusal = null;
+    this.plantingMove = { bedId, plantingId, pointerId, start: this.toBedLocal(bed, pos), before: clonePlanting(planting) };
+  }
+
+  private updatePlantingMove(pos: Point) {
+    const move = this.plantingMove;
+    const bed = move && this.beds.find((b) => b.id === move.bedId);
+    const planting = bed?.plantings.find((p) => p.id === move?.plantingId);
+    if (!move || !bed || !planting) return;
+    const local = this.toBedLocal(bed, pos);
+    const next = translatePlanting(
+      move.before.shape,
+      snapToStep(local.x - move.start.x, this.unitSystem),
+      snapToStep(local.y - move.start.y, this.unitSystem),
+    );
+    if (plantingInsideBed(next, bed.placement.shape)) {
+      planting.shape = next;
+      this.plantingRefusal = null;
+    } else {
+      this.plantingRefusal = "A planting area cannot leave its bed.";
+    }
+  }
+
+  private finishPlantingMove(cancelled: boolean) {
+    const move = this.plantingMove;
+    this.plantingMove = null;
+    const bed = move && this.beds.find((b) => b.id === move.bedId);
+    const planting = bed?.plantings.find((p) => p.id === move?.plantingId);
+    if (!move || !bed || !planting) return;
+    if (cancelled || samePlantingShape(move.before.shape, planting.shape)) {
+      planting.shape = move.before.shape;
+      return;
+    }
+    void this.savePlantingEdit(bed, planting, move.before);
+  }
+
+  /** Changes the crop of the selected planting area (optimistic: rolled back when the save fails). */
+  async changeSelectedPlantingCrop(crop: CropOption): Promise<boolean> {
+    const bed = this.selectedBed;
+    const planting = this.selectedPlanting;
+    if (!bed || !planting || this.isSavingPlanting || planting.cropTypeId === crop.id) return false;
+    const before = clonePlanting(planting);
+    planting.cropTypeId = crop.id;
+    planting.cropName = crop.name;
+    planting.spacingInches = crop.spacingInches;
+    return this.savePlantingEdit(bed, planting, before);
+  }
+
+  /** Saves a planting that was already changed locally. On failure it goes back to `before`. */
+  private async savePlantingEdit(bed: GardenBed, planting: PlantingArea, before: PlantingArea): Promise<boolean> {
+    const gardenId = this.garden?.id;
+    if (gardenId === undefined) return false;
+    this.isSavingPlanting = true;
+    this.plantingError = null;
+    try {
+      const saved = toPlantingArea(
+        await GardenApi.updatePlantingAsync(toNumber(gardenId), bed.id, planting.id, toPlantingRequest(planting.cropTypeId, planting.shape)),
+      );
+      runInAction(() => {
+        const after = clonePlanting(saved ?? planting);
+        Object.assign(planting, clonePlanting(after));
+        this.history = record(this.history, {
+          kind: "plantingEdit",
+          bedId: bed.id,
+          plantingId: planting.id,
+          beforePlanting: clonePlanting(before),
+          afterPlanting: after,
+        });
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        Object.assign(planting, clonePlanting(before));
+        this.plantingError = getApiErrorMessage(error, "Unable to save the planting area. It was returned to its last saved state.");
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isSavingPlanting = false;
+      });
+    }
+  }
+
+  /** Deletes a planting area of the selected bed. It leaves the canvas at once and comes back if the save fails. */
+  async deletePlanting(plantingId: number): Promise<boolean> {
+    const bed = this.selectedBed;
+    const gardenId = this.garden?.id;
+    if (!bed || gardenId === undefined || this.isSavingPlanting) return false;
+    const index = bed.plantings.findIndex((p) => p.id === plantingId);
+    if (index < 0) return false;
+    const removed = clonePlanting(bed.plantings[index]);
+    bed.plantings.splice(index, 1);
+    if (this.selectedPlantingId === plantingId) this.selectedPlantingId = null;
+    this.isSavingPlanting = true;
+    this.plantingError = null;
+    try {
+      await GardenApi.deletePlantingAsync(toNumber(gardenId), bed.id, plantingId);
+      runInAction(() => {
+        this.history = record(this.history, { kind: "plantingDelete", bedId: bed.id, plantingId, planting: removed });
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        bed.plantings.splice(Math.min(index, bed.plantings.length), 0, removed);
+        this.plantingError = getApiErrorMessage(error, "Unable to delete the planting area. Please try again.");
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isSavingPlanting = false;
       });
     }
   }
@@ -1195,12 +1625,30 @@ export class GardenViewModel {
         return true;
       }
     }
+    if (
+      input.key === "Delete" && this.selectedPlantingId !== null && !this.plantingDraw && !input.altKey && !input.ctrlKey && !input.metaKey &&
+      !input.editing && !input.typing
+    ) {
+      void this.deletePlanting(this.selectedPlantingId);
+      return true;
+    }
+    if (this.plantingDraw === "polygon" && this.plantingVertices.length > 0 && !input.altKey && !input.ctrlKey && !input.metaKey) {
+      if (input.key === "Backspace" && !input.editing) {
+        this.plantingVertices.pop();
+        this.plantingRefusal = null;
+        return true;
+      }
+      if (input.key === "Enter" && !input.typing) {
+        this.closePlantingPolygon();
+        return true;
+      }
+    }
     if (input.key === "Delete" && this.selectedVertex !== null && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing) {
       this.removeVertex();
       return true;
     }
     if (
-      input.key === "Delete" && this.selectedVertex === null && this.selectedBed && !this.confirmingDelete && !this.isDeleting &&
+      input.key === "Delete" && this.selectedVertex === null && this.selectedBed && !this.plantingDraw && !this.confirmingDelete && !this.isDeleting &&
       !this.pending && !this.interaction && !this.drawing && this.polygonVertices.length === 0 &&
       !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && !input.typing
     ) {
@@ -1233,10 +1681,15 @@ export class GardenViewModel {
         if (this.drawing || this.rulerDraft) this.cancelDrawing();
         if (this.rulerEdit) this.finishRulerEdit(true);
         if (this.interaction) this.finishInteraction(true);
+        if (this.plantingMove) this.finishPlantingMove(true);
+        this.clearPlantingDraft();
         this.startPinch();
         return true;
       }
-      if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id) return true;
+      if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id || this.plantingMove?.pointerId === id) return true;
+      if (this.plantingDraw && this.selectedBed && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
+        return this.beginPlantingGesture(id, pos, true);
+      }
       if (this.tool === "polygon" && !this.pending && !this.isSpaceDown && this.pointers.size === 1) {
         this.deselectOnEmptyPress();
         this.tap = { pointerId: id, start: pos, touch: true, moved: false };
@@ -1246,11 +1699,14 @@ export class GardenViewModel {
       if (this.tool === "rectangle" || this.tool === "circle" || this.tool === "ruler") return this.beginDraw(id, pos);
       return false;
     }
-    if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id) return true;
+    if (this.interaction?.pointerId === id || this.rulerEdit?.pointerId === id || this.plantingMove?.pointerId === id) return true;
     if (button === 1 || (button === 0 && this.isSpaceDown)) {
       this.panPointerId = id;
       this.isPanning = true;
       return true;
+    }
+    if (button === 0 && this.plantingDraw && this.selectedBed && !this.pending && this.pointers.size === 1) {
+      return this.beginPlantingGesture(id, pos, false);
     }
     if (button === 0 && this.tool === "polygon" && !this.pending && this.pointers.size === 1) {
       this.deselectOnEmptyPress();
@@ -1286,6 +1742,10 @@ export class GardenViewModel {
     } else {
       this.polygonShift = shift;
     }
+    if (this.plantingDraw === "polygon" && this.plantingVertices.length > 0 && this.selectedBed) {
+      this.plantingCursor = this.toBedLocal(this.selectedBed, pos);
+      this.plantingShift = shift;
+    }
     if (this.tap?.pointerId === id && Math.hypot(pos.x - this.tap.start.x, pos.y - this.tap.start.y) > TAP_SLOP_PX) {
       this.tap.moved = true;
     }
@@ -1304,6 +1764,10 @@ export class GardenViewModel {
       this.pinch = { distance, center };
     } else if (this.interaction?.pointerId === id) {
       this.updateInteraction(pos, shift);
+    } else if (this.plantingMove?.pointerId === id) {
+      this.updatePlantingMove(pos);
+    } else if (this.plantingPointerId === id && this.plantingDrag && this.selectedBed) {
+      this.plantingDrag = { start: this.plantingDrag.start, end: this.toBedLocal(this.selectedBed, pos) };
     } else if (this.rulerEdit?.pointerId === id) {
       this.updateRulerEdit(pos, shift);
     } else if (this.rulerPointerId === id && this.rulerDraft) {
@@ -1321,7 +1785,10 @@ export class GardenViewModel {
     const tap = this.tap;
     if (tap?.pointerId === id) {
       this.tap = null;
-      if (!cancelled && !tap.moved && this.tool === "polygon" && !this.pending) {
+      if (!cancelled && !tap.moved && this.plantingDraw === "polygon" && this.selectedBed && !this.pending) {
+        this.plantingTap(this.toBedLocal(this.selectedBed, tap.start));
+        if (tap.touch) this.plantingCursor = null;
+      } else if (!cancelled && !tap.moved && this.tool === "polygon" && !this.pending) {
         this.polygonTap(screenToWorld(tap.start, this.viewport));
         // A finger leaves no hover position behind, so the live edge would sit on the corner just placed.
         if (tap.touch) this.polygonCursor = null;
@@ -1329,6 +1796,8 @@ export class GardenViewModel {
     }
     if (this.interaction?.pointerId === id) this.finishInteraction(cancelled);
     if (this.rulerEdit?.pointerId === id) this.finishRulerEdit(cancelled);
+    if (this.plantingMove?.pointerId === id) this.finishPlantingMove(cancelled);
+    if (this.plantingPointerId === id) this.finishPlantingDrag(cancelled);
     if (this.drawPointerId === id) {
       const draft = cancelled ? null : this.liveDraft;
       this.drawing = null;
@@ -1361,6 +1830,6 @@ export class GardenViewModel {
   }
 
   get isGesturing() {
-    return this.isPanning || this.pinch !== null || this.drawing !== null || this.rulerDraft !== null || this.rulerEdit !== null || this.interaction !== null;
+    return this.isPanning || this.pinch !== null || this.drawing !== null || this.rulerDraft !== null || this.rulerEdit !== null || this.interaction !== null || this.plantingDrag !== null || this.plantingMove !== null;
   }
 }

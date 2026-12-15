@@ -9,6 +9,7 @@ import {
   record,
   redone,
   remapBedId,
+  remapPlantingId,
   skipRedo,
   skipUndo,
   undone,
@@ -91,5 +92,61 @@ describe("history", () => {
     expect(m.redo[0]).toEqual(edit(2, 0, 1));
     expect(h.undo[0].bedId).toBe(1);
     expect(remapBedId(h, 3, 3)).toBe(h);
+  });
+
+  describe("planting entries (#184)", () => {
+    type Planting = { id: number; bedId: number; crop: string };
+    type PEntry = HistoryEntry<Bed, State, Planting>;
+    const p = (id: number, bedId = 1, crop = "Tomato"): Planting => ({ id, bedId, crop });
+    const pCreate = (id: number, bedId = 1): PEntry => ({ kind: "plantingCreate", bedId, plantingId: id, planting: p(id, bedId) });
+    const pDelete = (id: number, bedId = 1): PEntry => ({ kind: "plantingDelete", bedId, plantingId: id, planting: p(id, bedId) });
+    const pEdit = (id: number, bedId = 1): PEntry => ({
+      kind: "plantingEdit", bedId, plantingId: id, beforePlanting: p(id, bedId, "Tomato"), afterPlanting: p(id, bedId, "Basil"),
+    });
+
+    it("records, undoes and redoes planting steps like any other", () => {
+      let h = emptyHistory<Bed, State, Planting>();
+      h = record(h, pCreate(5));
+      h = record(h, pEdit(5));
+      h = record(h, pDelete(5));
+      expect(peekUndo(h)?.kind).toBe("plantingDelete");
+      h = undone(h);
+      expect(peekRedo(h)?.kind).toBe("plantingDelete");
+      h = undone(h);
+      h = redone(h);
+      expect(peekUndo(h)?.kind).toBe("plantingEdit");
+      expect(h.undo).toHaveLength(2);
+    });
+
+    it("remaps a re-created planting's id in every entry that points at it, on both stacks", () => {
+      let h = emptyHistory<Bed, State, Planting>();
+      h = record(h, pCreate(5));
+      h = record(h, pEdit(5));
+      h = record(h, pEdit(6));
+      h = record(h, pDelete(5));
+      h = undone(h);
+      h = remapPlantingId(h, 1, 5, 9);
+      const all = [...h.undo, ...h.redo];
+      expect(all.filter((e) => e.plantingId === 9)).toHaveLength(3);
+      expect(all.find((e) => e.kind === "plantingEdit" && e.plantingId === 9)?.afterPlanting?.id).toBe(9);
+      expect(all.find((e) => e.plantingId === 6)?.beforePlanting?.id).toBe(6);
+      expect(all.some((e) => e.plantingId === 5)).toBe(false);
+    });
+
+    it("keys the remap by bed as well as planting id", () => {
+      let h = emptyHistory<Bed, State, Planting>();
+      h = record(h, pCreate(5, 1));
+      h = record(h, pCreate(5, 2));
+      h = remapPlantingId(h, 1, 5, 9);
+      expect(h.undo.map((e) => e.plantingId)).toEqual([9, 5]);
+    });
+
+    it("moves planting entries to a bed's new id with it", () => {
+      let h = emptyHistory<Bed, State, Planting>();
+      h = record(h, pCreate(5, 1));
+      h = remapBedId(h, 1, 4);
+      expect(h.undo[0].bedId).toBe(4);
+      expect(h.undo[0].planting?.bedId).toBe(4);
+    });
   });
 });

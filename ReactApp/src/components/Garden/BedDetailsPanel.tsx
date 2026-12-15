@@ -12,6 +12,7 @@ import Typography from "@mui/material/Typography";
 import { polygonEdgeLengths } from "../../garden/gardenGeometry";
 import { formatLength, parseLength, type UnitSystem } from "../../garden/units";
 import { BedField } from "./BedField";
+import { PlantingSection } from "./PlantingSection";
 import type { BedShape } from "../../garden/gardenGeometry";
 import type { GardenBed, GardenViewModel } from "../../viewModels/GardenViewModel";
 
@@ -64,7 +65,7 @@ export const BedDetailsPanel = observer(({ viewModel, bed }: { viewModel: Garden
     <Paper
       data-testid="bed-details-panel"
       elevation={4}
-      sx={{ position: "absolute", top: 12, right: 12, p: 2, width: 260, maxWidth: "calc(100% - 24px)" }}
+      sx={{ position: "absolute", top: 12, right: 12, p: 2, width: 260, maxWidth: "calc(100% - 24px)", maxHeight: "calc(100% - 24px)", overflowY: "auto" }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <Stack spacing={1}>
@@ -149,6 +150,7 @@ export const BedDetailsPanel = observer(({ viewModel, bed }: { viewModel: Garden
           </Typography>
         )}
         {viewModel.bedSaveError && <Alert severity="error">{viewModel.bedSaveError}</Alert>}
+        <PlantingSection viewModel={viewModel} bed={bed} />
         <Button color="error" variant="outlined" size="small" onClick={viewModel.requestDelete}>
           Delete bed
         </Button>
