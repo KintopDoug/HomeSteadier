@@ -56,12 +56,12 @@ public class PlantingTests
     private static async Task<List<GardenBedResponse>> BedsAsync(Setup s) =>
         await ApiSession.ReadAsync<List<GardenBedResponse>>(await s.Owner.GetAsync($"/api/Garden/{s.Garden.Id}/beds"));
 
-    private static async Task AssertInvalidAsync(Setup s, PlantingAreaRequest request, string field)
+    private static async Task AssertInvalidAsync(Setup s, PlantingAreaRequest request, string field, int expectedExisting = 0)
     {
         var response = await s.Owner.PostAsync(s.Plantings, request);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains($"\"{field}\"", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(Assert.Single(await BedsAsync(s)).Plantings);
+        Assert.Equal(expectedExisting, Assert.Single(await BedsAsync(s)).Plantings.Count);
     }
 
     [Fact]
@@ -229,6 +229,48 @@ public class PlantingTests
         await AssertInvalidAsync(lShape, PolyArea(tomato.Id, (0.5m, 0.5m), (3.5m, 0.5m), (3.5m, 3.5m), (0.5m, 3.5m)), "geometry");
         await AssertInvalidAsync(lShape, PolyArea(tomato.Id, (0.2m, 0.2m), (3.8m, 0.2m), (0.2m, 3.8m)), "geometry");
         Assert.Equal(HttpStatusCode.Created, (await lShape.Owner.PostAsync(lShape.Plantings, PolyArea(tomato.Id, (0.2m, 0.2m), (3.8m, 0.2m), (3.8m, 0.8m), (0.2m, 0.8m)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_area_flush_with_the_edge_of_a_rectangle_circle_or_polygon_bed_is_accepted_but_a_hair_outside_is_not()
+    {
+        // 30 in x 48 in: an odd number of 6 in steps wide, so the edge is not on the grid (#196).
+        var rect = await NewBedAsync(new GardenBedRequest
+        {
+            Name = "Odd",
+            ShapeType = "rectangle",
+            Geometry = new GardenBedGeometry { Width = 0.762m, Length = 1.2192m },
+        });
+        var tomato = await TomatoAsync(rect.Owner);
+        var full = await rect.Owner.PostAsync(rect.Plantings, RectArea(tomato.Id, 0.762m, 1.2192m));
+        Assert.Equal(HttpStatusCode.Created, full.StatusCode);
+        // Flush against the left edge only.
+        Assert.Equal(HttpStatusCode.Created, (await rect.Owner.PostAsync(rect.Plantings, RectArea(tomato.Id, 0.3048m, 0.3048m, -0.2286m, 0.4572m))).StatusCode);
+        await AssertInvalidAsync(rect, RectArea(tomato.Id, 0.762m, 1.2192m, 0.000001m), "geometry", expectedExisting: 2);
+
+        var circle = await NewBedAsync(new GardenBedRequest
+        {
+            Name = "Round",
+            ShapeType = "circle",
+            Geometry = new GardenBedGeometry { Radius = 0.65m },
+        });
+        // Two points on the axes (exactly on the rim) and one just inside it, as the client computes them.
+        var onRim = await circle.Owner.PostAsync(circle.Plantings, PolyArea(tomato.Id, (0.65m, 0m), (0.459619m, 0.459619m), (0m, 0.65m), (-0.2m, 0.1m)));
+        Assert.Equal(HttpStatusCode.Created, onRim.StatusCode);
+        await AssertInvalidAsync(circle, PolyArea(tomato.Id, (0.65m, 0.000001m), (0m, 0.5m), (0m, 0m)), "geometry", expectedExisting: 1);
+
+        // A right triangle: (2, 1.5) lies exactly on the slanted edge from (4, 0) to (0, 3).
+        var triangle = await NewBedAsync(new GardenBedRequest
+        {
+            Name = "Tri",
+            ShapeType = "polygon",
+            Geometry = new GardenBedGeometry
+            {
+                Vertices = new[] { (0m, 0m), (4m, 0m), (0m, 3m) }.Select(p => new GardenPoint { X = p.Item1, Y = p.Item2 }).ToList(),
+            },
+        });
+        Assert.Equal(HttpStatusCode.Created, (await triangle.Owner.PostAsync(triangle.Plantings, PolyArea(tomato.Id, (0m, 0m), (4m, 0m), (2m, 1.5m)))).StatusCode);
+        await AssertInvalidAsync(triangle, PolyArea(tomato.Id, (0m, 0m), (4m, 0m), (2.001m, 1.5m)), "geometry", expectedExisting: 1);
     }
 
     [Fact]
