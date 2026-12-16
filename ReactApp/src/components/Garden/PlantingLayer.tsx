@@ -1,5 +1,8 @@
+import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { ShapeElement } from "./PlantingShapeElement";
+import { layoutPlants } from "../../garden/plantLayout";
+import { cropColour, cropSpriteId, MAX_SPRITES, MIN_SPRITE_PX } from "../../garden/cropSprites";
 import type { Point } from "../../garden/gardenGeometry";
 import type { GardenBed, GardenViewModel } from "../../viewModels/GardenViewModel";
 
@@ -20,8 +23,34 @@ export const PlantingLayer = observer(({ viewModel, bed, localPoint }: { viewMod
   const preview = selectedBed ? viewModel.plantingPolygonPreview : null;
   const placed = selectedBed && viewModel.plantingDraw === "polygon" ? viewModel.plantingVertices : [];
   const px = 1 / viewModel.viewport.scale;
+  // Memoised on the areas' values, so unrelated re-renders (zoom, pan) do not lay the plants out again.
+  const key = JSON.stringify([bed.placement.shape, bed.plantings.map((p) => [p.id, p.cropTypeId, p.spacingInches, p.shape])]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const plants = useMemo(() => layoutPlants(bed.plantings, bed.placement.shape), [key]);
+  const smallest = plants.reduce((m, p) => Math.min(m, p.diameter), Infinity);
+  const tinted = plants.length > MAX_SPRITES || smallest * viewModel.viewport.scale < MIN_SPRITE_PX;
+  const crops = [...new Set(plants.map((p) => p.cropId))];
+  const clipId = `bed-plant-clip-${bed.id}`;
+  const bedShape = bed.placement.shape;
   return (
     <g data-testid={`bed-plantings-${bed.id}`}>
+      <defs>
+        <clipPath id={clipId}>
+          {bedShape.kind === "rectangle" ? (
+            <rect x={-bedShape.width / 2} y={-bedShape.length / 2} width={bedShape.width} height={bedShape.length} />
+          ) : bedShape.kind === "circle" ? (
+            <circle r={bedShape.radius} />
+          ) : (
+            <polygon points={points(bedShape.vertices)} />
+          )}
+        </clipPath>
+        {crops.map((c) => (
+          <g key={c} id={cropSpriteId(bed.id, c)}>
+            <circle r={0.5} fill={cropColour(c)} fillOpacity={0.85} stroke="#1f2a12" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            <ellipse cx={0.12} cy={-0.12} rx={0.18} ry={0.1} transform="rotate(-45 0.12 -0.12)" fill="#ffffff" fillOpacity={0.45} />
+          </g>
+        ))}
+      </defs>
       {bed.plantings.map((p) => {
         const selected = selectedBed && p.id === viewModel.selectedPlantingId;
         return (
@@ -40,6 +69,20 @@ export const PlantingLayer = observer(({ viewModel, bed, localPoint }: { viewMod
           />
         );
       })}
+      {!tinted && plants.length > 0 && (
+        <g data-testid={`bed-plants-${bed.id}`} data-plant-count={plants.length} clipPath={`url(#${clipId})`} pointerEvents="none">
+          {plants.map((p, i) => (
+            <use key={i} href={`#${cropSpriteId(bed.id, p.cropId)}`} transform={`translate(${p.x} ${p.y}) scale(${p.diameter})`} />
+          ))}
+        </g>
+      )}
+      {tinted && plants.length > 0 && (
+        <g data-testid={`bed-plants-tinted-${bed.id}`} data-plant-count={plants.length} clipPath={`url(#${clipId})`} pointerEvents="none">
+          {bed.plantings.map((p) => (
+            <ShapeElement key={p.id} shape={p.shape} colour="none" fill={cropColour(p.cropTypeId)} dashed={false} />
+          ))}
+        </g>
+      )}
       {live && (
         <ShapeElement shape={live} testId="planting-draft-preview" colour={viewModel.plantingLiveValid ? STROKE : REFUSED} fill={viewModel.plantingLiveValid ? FILL : REFUSED} dashed />
       )}

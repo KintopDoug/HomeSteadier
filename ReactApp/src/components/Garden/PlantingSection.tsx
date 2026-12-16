@@ -8,7 +8,8 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import DeleteIcon from "@mui/icons-material/Delete";
-import { plantCount, plantingArea } from "../../garden/planting";
+import { plantingArea } from "../../garden/planting";
+import { layoutPlants, plantsInArea } from "../../garden/plantLayout";
 import { formatArea } from "../../garden/units";
 import { CropSearchViewModel } from "../../viewModels/CropSearchViewModel";
 import type { GardenBed, GardenViewModel } from "../../viewModels/GardenViewModel";
@@ -26,6 +27,8 @@ export const PlantingSection = observer(({ viewModel, bed }: { viewModel: Garden
   const outside = new Set(viewModel.plantingsOutsideBed.map((p) => p.id));
   const selected = viewModel.selectedPlanting;
   const drawing = viewModel.plantingDraw;
+  // The same layout the canvas draws, so the counts here match the sprites.
+  const plants = layoutPlants(bed.plantings, bed.placement.shape);
 
   return (
     <Stack spacing={1} data-testid="planting-section">
@@ -40,7 +43,7 @@ export const PlantingSection = observer(({ viewModel, bed }: { viewModel: Garden
       {bed.plantings.length > 0 && (
         <Stack spacing={0.5} data-testid="planting-list">
           {bed.plantings.map((p) => {
-            const count = plantCount(p.shape, p.spacingInches);
+            const count = plantsInArea(plants, p);
             const isSelected = p.id === viewModel.selectedPlantingId;
             return (
               <Stack
@@ -61,7 +64,7 @@ export const PlantingSection = observer(({ viewModel, bed }: { viewModel: Garden
                     <strong>{p.cropName}</strong>
                     <br />
                     <Typography variant="caption" color="text.secondary">
-                      {formatArea(plantingArea(p.shape), system)} · {count === null ? "plant count unknown" : `${count} plants`}
+                      {formatArea(plantingArea(p.shape), system)} · {`${count} plants`}{p.spacingInches ? "" : " · no spacing set, 12 in assumed"}
                       {outside.has(p.id) ? " · outside bed" : ""}
                     </Typography>
                   </span>
