@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { ShapeElement } from "./PlantingShapeElement";
 import { layoutPlants } from "../../garden/plantLayout";
-import { cropColour, cropSpriteId, MAX_SPRITES, MIN_SPRITE_PX } from "../../garden/cropSprites";
+import { cropColour, cropSymbolId, MAX_SPRITES, MIN_SPRITE_PX } from "../../garden/cropSprites";
 import type { Point } from "../../garden/gardenGeometry";
 import type { GardenBed, GardenViewModel } from "../../viewModels/GardenViewModel";
 
@@ -29,7 +29,7 @@ export const PlantingLayer = observer(({ viewModel, bed, localPoint }: { viewMod
   const plants = useMemo(() => layoutPlants(bed.plantings, bed.placement.shape), [key]);
   const smallest = plants.reduce((m, p) => Math.min(m, p.diameter), Infinity);
   const tinted = plants.length > MAX_SPRITES || smallest * viewModel.viewport.scale < MIN_SPRITE_PX;
-  const crops = [...new Set(plants.map((p) => p.cropId))];
+  const cropNames = new Map(bed.plantings.map((p) => [p.cropTypeId, p.cropName]));
   const clipId = `bed-plant-clip-${bed.id}`;
   const bedShape = bed.placement.shape;
   return (
@@ -44,12 +44,6 @@ export const PlantingLayer = observer(({ viewModel, bed, localPoint }: { viewMod
             <polygon points={points(bedShape.vertices)} />
           )}
         </clipPath>
-        {crops.map((c) => (
-          <g key={c} id={cropSpriteId(bed.id, c)}>
-            <circle r={0.5} fill={cropColour(c)} fillOpacity={0.85} stroke="#1f2a12" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-            <ellipse cx={0.12} cy={-0.12} rx={0.18} ry={0.1} transform="rotate(-45 0.12 -0.12)" fill="#ffffff" fillOpacity={0.45} />
-          </g>
-        ))}
       </defs>
       {bed.plantings.map((p) => {
         const selected = selectedBed && p.id === viewModel.selectedPlantingId;
@@ -72,7 +66,7 @@ export const PlantingLayer = observer(({ viewModel, bed, localPoint }: { viewMod
       {!tinted && plants.length > 0 && (
         <g data-testid={`bed-plants-${bed.id}`} data-plant-count={plants.length} clipPath={`url(#${clipId})`} pointerEvents="none">
           {plants.map((p, i) => (
-            <use key={i} href={`#${cropSpriteId(bed.id, p.cropId)}`} transform={`translate(${p.x} ${p.y}) scale(${p.diameter})`} />
+            <use key={i} href={`#${cropSymbolId(cropNames.get(p.cropId))}`} transform={`translate(${p.x} ${p.y}) scale(${p.diameter / 100})`} />
           ))}
         </g>
       )}
