@@ -170,3 +170,27 @@ export const outlineInsideBed = (outline: Point[], bed: BedShape): boolean => {
 
 export const plantingInsideBed = (s: PlantingShape, bed: BedShape): boolean =>
   (s.kind !== "polygon" || !selfIntersects(s.vertices)) && outlineInsideBed(plantingOutline(s), bed);
+
+// ---- inside a planting area ----
+
+/** Is a bed-local point inside (or on the edge of) the planting shape? */
+export const pointInPlanting = (p: Point, s: PlantingShape): boolean =>
+  s.kind === "rectangle"
+    ? Math.abs(p.x - s.x) <= s.width / 2 + EPS && Math.abs(p.y - s.y) <= s.length / 2 + EPS
+    : inPolygon(p, s.vertices);
+
+const distToSegment = (p: Point, a: Point, b: Point): number => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+};
+
+/** Distance from a point to the nearest edge of the shape's outline. */
+export const distanceToPlantingEdge = (p: Point, s: PlantingShape): number => {
+  const o = plantingOutline(s);
+  let best = Infinity;
+  for (let i = 0; i < o.length; i++) best = Math.min(best, distToSegment(p, o[i], o[(i + 1) % o.length]));
+  return best;
+};
