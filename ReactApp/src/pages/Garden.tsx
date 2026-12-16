@@ -24,6 +24,7 @@ import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
 import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
 import { BedDimensionLabels } from "../components/Garden/BedDimensionLabels";
+import { CropSymbols } from "../components/Garden/CropSymbols";
 import { PlantingLayer } from "../components/Garden/PlantingLayer";
 import { Rulers } from "../components/Garden/Rulers";
 import { BedDraftPanel } from "../components/Garden/BedDraftPanel";
@@ -205,6 +206,7 @@ export const Garden = observer(() => {
           onAuxClick={(e) => e.preventDefault()}
         >
           <svg width="100%" height="100%" role="img" aria-label="Garden beds" style={{ display: "block" }}>
+            <CropSymbols />
             {/* Clicking empty canvas clears the selection, unless that click ended a pan/pinch. */}
             <rect
               width="100%"
