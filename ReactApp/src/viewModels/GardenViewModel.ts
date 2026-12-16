@@ -1369,7 +1369,7 @@ export class GardenViewModel {
     const bed = this.selectedBed;
     const crop = this.plantingCrop;
     const gardenId = this.garden?.id;
-    if (!bed || !crop || gardenId === undefined || this.isSavingPlanting) return false;
+    if (!bed || !crop || gardenId === undefined || this.isSavingPlanting || this.isUndoing) return false;
     if (!plantingInsideBed(shape, bed.placement.shape)) {
       this.plantingRefusal = "The planting area must lie inside the bed. Nothing was saved.";
       return false;
@@ -1510,7 +1510,7 @@ export class GardenViewModel {
   async deletePlanting(plantingId: number): Promise<boolean> {
     const bed = this.selectedBed;
     const gardenId = this.garden?.id;
-    if (!bed || gardenId === undefined || this.isSavingPlanting) return false;
+    if (!bed || gardenId === undefined || this.isSavingPlanting || this.isUndoing) return false;
     const index = bed.plantings.findIndex((p) => p.id === plantingId);
     if (index < 0) return false;
     const removed = clonePlanting(bed.plantings[index]);
