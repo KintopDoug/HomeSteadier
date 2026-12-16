@@ -33,6 +33,7 @@ import {
   selfIntersects,
 } from "../garden/polygonDraw";
 import { RULER_MIN_PX, dragRulerEnd, lockAngle, moveRuler, rotateRuler, rulerLength, snapRulerStart, type Ruler } from "../garden/ruler";
+import { snapPlantingMove, snapPlantingPoint } from "../garden/plantingSnap";
 import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import {
   MAX_DIMENSION_M,
@@ -67,6 +68,7 @@ import {
   clonePlanting,
   outlineInsideBed,
   plantingInsideBed,
+  plantingOutline,
   pointInBed,
   samePlantingShape,
   toPlantingArea,
@@ -1267,9 +1269,15 @@ export class GardenViewModel {
   /** The rectangle for the drag in progress (null while it is under one snap step). */
   get plantingLiveShape(): PlantingShape | null {
     if (!this.plantingDrag || this.plantingDraw !== "rectangle") return null;
-    const draft = DRAW_TOOLS.rectangle.fromDrag(this.plantingDrag.start, this.plantingDrag.end, this.unitSystem);
-    if (!draft || draft.shape.kind !== "rectangle") return null;
-    return { kind: "rectangle", x: draft.position.x, y: draft.position.y, width: draft.shape.width, length: draft.shape.length };
+    const bed = this.selectedBed;
+    if (!bed) return null;
+    const a = snapPlantingPoint(this.plantingDrag.start, bed.placement.shape, this.unitSystem);
+    const b = snapPlantingPoint(this.plantingDrag.end, bed.placement.shape, this.unitSystem);
+    const width = Math.abs(b.x - a.x);
+    const length = Math.abs(b.y - a.y);
+    const step = snapStepMetres(this.unitSystem);
+    if (width < step - 1e-9 || length < step - 1e-9) return null;
+    return { kind: "rectangle", x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width, length };
   }
 
   /** Is the draft being dragged inside the bed? The canvas tints it red when not. */
@@ -1303,7 +1311,11 @@ export class GardenViewModel {
     const nearFirst =
       placed.length >= MIN_POLYGON_VERTICES &&
       Math.hypot(this.plantingCursor.x - first.x, this.plantingCursor.y - first.y) * this.viewport.scale <= POLYGON_CLOSE_RADIUS_PX;
-    const point = nearFirst ? first : nextPolygonPoint(placed, this.plantingCursor, this.plantingShift, this.unitSystem);
+    const point = nearFirst
+      ? first
+      : this.plantingShift
+        ? nextPolygonPoint(placed, this.plantingCursor, true, this.unitSystem)
+        : snapPlantingPoint(this.plantingCursor, bed.placement.shape, this.unitSystem);
     let reason: string | null = null;
     if (nearFirst) {
       if (!canClose(placed)) reason = "Closing here would make the edges cross.";
@@ -1321,7 +1333,7 @@ export class GardenViewModel {
     if (!bed) return;
     this.plantingCursor = local;
     if (this.plantingVertices.length === 0) {
-      const first = nextPolygonPoint([], local, false, this.unitSystem);
+      const first = snapPlantingPoint(local, bed.placement.shape, this.unitSystem);
       if (!pointInBed(first, bed.placement.shape)) {
         this.plantingRefusal = "That corner is outside the bed.";
         return;
@@ -1433,11 +1445,15 @@ export class GardenViewModel {
     const planting = bed?.plantings.find((p) => p.id === move?.plantingId);
     if (!move || !bed || !planting) return;
     const local = this.toBedLocal(bed, pos);
-    const next = translatePlanting(
-      move.before.shape,
-      snapToStep(local.x - move.start.x, this.unitSystem),
-      snapToStep(local.y - move.start.y, this.unitSystem),
-    );
+    const outline = plantingOutline(move.before.shape);
+    const bounds = {
+      minX: Math.min(...outline.map((p) => p.x)),
+      maxX: Math.max(...outline.map((p) => p.x)),
+      minY: Math.min(...outline.map((p) => p.y)),
+      maxY: Math.max(...outline.map((p) => p.y)),
+    };
+    const delta = snapPlantingMove({ x: local.x - move.start.x, y: local.y - move.start.y }, bounds, bed.placement.shape, this.unitSystem);
+    const next = translatePlanting(move.before.shape, delta.x, delta.y);
     if (plantingInsideBed(next, bed.placement.shape)) {
       planting.shape = next;
       this.plantingRefusal = null;
