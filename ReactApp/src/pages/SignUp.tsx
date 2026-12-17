@@ -2,8 +2,7 @@ import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { z } from "zod";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
+import { LoadingSpinner } from "../components/Layout/LoadingSpinner";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Link, getRouteApi } from "@tanstack/react-router";
@@ -32,12 +31,8 @@ export const SignUp = observer(() => {
     return vm;
   }, [inviteToken]);
 
-  if (viewModel.isLoadingInvitation) {
-    return (
-      <Box sx={{ display: "flex", justifyContent: "center", pt: 8 }}>
-        <CircularProgress />
-      </Box>
-    );
+  if (viewModel.isLoading) {
+    return <LoadingSpinner />;
   }
 
   return (

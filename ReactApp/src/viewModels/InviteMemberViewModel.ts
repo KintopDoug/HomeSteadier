@@ -14,7 +14,7 @@ export class InviteMemberViewModel {
   email = "";
   farmRoleTypeId = "";
   roleOptions: FarmRoleTypeResponse[] = [];
-  isLoadingRoles = true;
+  isLoading = true;
   errorMessage: string | null = null;
   successMessage: string | null = null;
 
@@ -30,7 +30,7 @@ export class InviteMemberViewModel {
   }
 
   async initialize() {
-    this.isLoadingRoles = true;
+    this.isLoading = true;
 
     try {
       const roleOptions = await FarmRoleTypesApi.getAllAsync();
@@ -43,7 +43,7 @@ export class InviteMemberViewModel {
       });
     } finally {
       runInAction(() => {
-        this.isLoadingRoles = false;
+        this.isLoading = false;
       });
     }
   }
