@@ -17,12 +17,14 @@ import { BedShapeElement } from "../components/Garden/BedShapeElement";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { ROTATION_HANDLE_OFFSET_PX } from "../viewModels/GardenViewModel";
-import { bedLabelPoint, localToWorld, polygonLabelPoint, worldToScreen, zoomPercent } from "../garden/gardenGeometry";
+import { worldToScreen, zoomPercent } from "../garden/gardenGeometry";
 import type { UnitSystem } from "../garden/units";
 import { formatLength, scaleBar } from "../garden/units";
 import { DRAW_TOOLS, type ToolId } from "../garden/drawing";
 import { BedDetailsPanel } from "../components/Garden/BedDetailsPanel";
 import { PolygonDraftOverlay } from "../components/Garden/PolygonDraftOverlay";
+import { layoutBedLabels } from "../garden/labelLayout";
+import { LabelPill } from "../components/Garden/LabelPill";
 import { BedDimensionLabels } from "../components/Garden/BedDimensionLabels";
 import { CropSymbols } from "../components/Garden/CropSymbols";
 import { PlantingLayer } from "../components/Garden/PlantingLayer";
@@ -383,46 +385,44 @@ export const Garden = observer(() => {
                 );
               })}
             {viewModel.beds.map((bed) => {
-              const labelAt = bedLabelPoint(bed.placement);
+              const labels = layoutBedLabels(bed.placement, bed.name, bed.plantings, viewport);
               return (
-                <text
-                  key={bed.id}
-                  x={labelAt.x * viewport.scale + viewport.offsetX}
-                  y={labelAt.y * viewport.scale + viewport.offsetY}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fontSize={13}
-                  fill="#1f2a12"
-                  pointerEvents="none"
-                >
-                  {bed.name}
-                </text>
-              );
-            })}
-            {viewModel.beds.flatMap((bed) =>
-              bed.plantings.map((p) => {
-                const at = worldToScreen(
-                  localToWorld(p.shape.kind === "rectangle" ? { x: p.shape.x, y: p.shape.y } : polygonLabelPoint(p.shape.vertices), bed.placement),
-                  viewport,
-                );
-                return (
+                <g key={bed.id} pointerEvents="none">
+                  <LabelPill box={labels.name} />
                   <text
-                    key={`planting-${p.id}`}
-                    data-testid={`planting-label-${p.id}`}
-                    x={at.x}
-                    y={at.y}
+                    x={labels.name.at.x}
+                    y={labels.name.at.y}
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    fontSize={12}
-                    fontStyle="italic"
-                    fill="#2f3d1a"
-                    pointerEvents="none"
+                    fontSize={13}
+                    fill="#1f2a12"
                   >
-                    {p.cropName}
+                    {bed.name}
                   </text>
-                );
-              }),
-            )}
+                  {bed.plantings.map((p) => {
+                    const box = labels.plantings.get(p.id);
+                    if (!box) return null;
+                    return (
+                      <g key={`planting-${p.id}`}>
+                        <LabelPill box={box} />
+                        <text
+                          data-testid={`planting-label-${p.id}`}
+                          x={box.at.x}
+                          y={box.at.y}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize={12}
+                          fontStyle="italic"
+                          fill="#2f3d1a"
+                        >
+                          {p.cropName}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
             <Rulers viewModel={viewModel} system={session.unitSystem} localPoint={localPoint} />
           </svg>
           {viewModel.isLoading && <LoadingSpinner variant="overlay" label="Loading garden" />}
