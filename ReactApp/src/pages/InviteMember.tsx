@@ -61,7 +61,7 @@ export const InviteMember = observer(() => {
             label="Role"
             fullWidth
             required
-            disabled={viewModel.isLoadingRoles}
+            disabled={viewModel.isLoading}
             value={viewModel.farmRoleTypeId}
             onChange={viewModel.setFarmRoleTypeId}
           >

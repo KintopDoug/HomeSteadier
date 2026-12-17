@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import CircularProgress from "@mui/material/CircularProgress";
+import { LoadingSpinner } from "../components/Layout/LoadingSpinner";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Link, getRouteApi } from "@tanstack/react-router";
@@ -39,11 +38,7 @@ export const AcceptInvitation = observer(() => {
   }
 
   if (viewModel.isLoading) {
-    return (
-      <Box sx={{ display: "flex", justifyContent: "center", pt: 8 }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <LoadingSpinner />;
   }
 
   if (viewModel.isAccepted && viewModel.details) {

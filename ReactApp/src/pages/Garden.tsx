@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { observer } from "mobx-react-lite";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import CircularProgress from "@mui/material/CircularProgress";
+import { LoadingSpinner } from "../components/Layout/LoadingSpinner";
 import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
@@ -425,11 +425,7 @@ export const Garden = observer(() => {
             )}
             <Rulers viewModel={viewModel} system={session.unitSystem} localPoint={localPoint} />
           </svg>
-          {viewModel.isLoading && (
-            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-              <CircularProgress aria-label="Loading garden" />
-            </div>
-          )}
+          {viewModel.isLoading && <LoadingSpinner variant="overlay" label="Loading garden" />}
           {viewModel.selectedBed && !viewModel.pending && <BedDetailsPanel viewModel={viewModel} bed={viewModel.selectedBed} />}
           {viewModel.pending && <BedDraftPanel viewModel={viewModel} draft={viewModel.pending} />}
           {viewModel.isEmpty && !viewModel.pending && !viewModel.drawing && (

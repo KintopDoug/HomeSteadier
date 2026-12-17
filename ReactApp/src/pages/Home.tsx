@@ -3,7 +3,7 @@ import { observer } from "mobx-react-lite";
 import { useNavigate } from "@tanstack/react-router";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
+import { LoadingSpinner } from "../components/Layout/LoadingSpinner";
 import Typography from "@mui/material/Typography";
 import CardActionArea from "@mui/material/CardActionArea";
 import type { SvgIconComponent } from "@mui/icons-material";
@@ -57,11 +57,7 @@ export const Home = observer(() => {
   const createFarmViewModel = useMemo(() => new FarmFormViewModel(), []);
 
   if (viewModel.isLoading) {
-    return (
-      <Box className="home-page" sx={{ display: "flex", justifyContent: "center", pt: 8 }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <LoadingSpinner />;
   }
 
   if (viewModel.errorMessage) {

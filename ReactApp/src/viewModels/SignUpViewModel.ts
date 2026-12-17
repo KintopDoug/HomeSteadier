@@ -17,7 +17,7 @@ export class SignUpViewModel {
   errorMessage: string | null = null;
 
   invitation: FarmInvitationDetailsResponse | null = null;
-  isLoadingInvitation = false;
+  isLoading = false;
   invitationError: string | null = null;
 
   constructor(inviteToken?: string) {
@@ -34,7 +34,7 @@ export class SignUpViewModel {
       return;
     }
 
-    this.isLoadingInvitation = true;
+    this.isLoading = true;
 
     try {
       const invitation = await FarmInvitationsApi.getByTokenAsync(this.inviteToken);
@@ -51,7 +51,7 @@ export class SignUpViewModel {
       });
     } finally {
       runInAction(() => {
-        this.isLoadingInvitation = false;
+        this.isLoading = false;
       });
     }
   }

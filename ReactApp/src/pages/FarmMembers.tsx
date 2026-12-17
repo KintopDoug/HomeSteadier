@@ -17,6 +17,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { FarmMembersViewModel } from "../viewModels/FarmMembersViewModel";
+import { LoadingSpinner } from "../components/Layout/LoadingSpinner";
 import { session } from "../stores/SessionStore";
 
 export const FarmMembers = observer(() => {
@@ -47,6 +48,7 @@ export const FarmMembers = observer(() => {
         <Typography variant="h4" component="h1" align="center">
           {session.activeFarm.name} members
         </Typography>
+        {viewModel.isLoading && <LoadingSpinner label="Loading members…" />}
         {viewModel.errorMessage && <Alert severity="error">{viewModel.errorMessage}</Alert>}
         <Table size="small">
           <TableHead>
