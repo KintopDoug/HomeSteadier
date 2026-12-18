@@ -274,8 +274,15 @@ export interface CameraLimits {
   maxPolar: number;
 }
 
-/** KeyboardEvent.code values that move the 3D camera. */
-export const CAMERA_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+/**
+ * KeyboardEvent.code values that move the 3D camera. W/A/S/D are matched by physical position (code, not key), so they
+ * sit in the same place on every keyboard layout (ZQSD on AZERTY).
+ */
+export const CAMERA_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  "KeyW", "KeyA", "KeyS", "KeyD",
+  "Equal", "Minus", "NumpadAdd", "NumpadSubtract",
+]);
 
 /** Turn speed for Shift+Left/Right and tilt speed for Shift+Up/Down, in radians a second. */
 export const CAMERA_TURN_SPEED = 1.4;
@@ -292,13 +299,14 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /**
  * One frame of keyboard camera movement, or null when no camera key is held.
  *
- * Up/Down move forward and back along the ground in the direction the camera faces; Left/Right slide sideways. With Shift,
- * Left/Right turn the view around the target and Up/Down tilt the camera higher or lower. +/- zoom in and out. Moving
+ * Up/Down (W/S) move forward and back along the ground in the direction the camera faces; Left/Right (A/D) slide sideways.
+ * With Shift, Left/Right (A/D) turn the view around the target and Up/Down (W/S) tilt the camera higher or lower. +/- zoom
+ * in and out. Moving
  * carries the target along, so the camera keeps its angle; turning, tilting and zooming keep the target where it is.
  */
 export const stepCamera = (pose: CameraPose, keys: ReadonlySet<string>, dt: number, limits: CameraLimits): CameraPose | null => {
-  const forward = held(keys, "ArrowUp") - held(keys, "ArrowDown");
-  const side = held(keys, "ArrowRight") - held(keys, "ArrowLeft");
+  const forward = held(keys, "ArrowUp", "KeyW") - held(keys, "ArrowDown", "KeyS");
+  const side = held(keys, "ArrowRight", "KeyD") - held(keys, "ArrowLeft", "KeyA");
   const zoom = held(keys, "Equal", "NumpadAdd") - held(keys, "Minus", "NumpadSubtract");
   if (!forward && !side && !zoom) return null;
   const shift = held(keys, "ShiftLeft", "ShiftRight") === 1;

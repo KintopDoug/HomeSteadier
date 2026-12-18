@@ -50,6 +50,16 @@ describe("3D keyboard navigation (prototype)", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("W/A/S/D are camera keys in 3D but do nothing in the 2D plan", async () => {
+    const vm = await makeVm();
+    expect(vm.handleKey(key("KeyW", { key: "w" }))).toBe(false);
+    vm.setViewMode("3d");
+    for (const code of ["KeyW", "KeyA", "KeyS", "KeyD"]) expect(vm.handleKey(key(code, { key: code.slice(3).toLowerCase() }))).toBe(true);
+    expect([...vm.cameraKeys].sort()).toEqual(["KeyA", "KeyD", "KeyS", "KeyW"]);
+    expect(vm.handleKey(key("KeyS", { key: "s", ctrlKey: true }))).toBe(false); // Ctrl+S stays the browser's
+    expect(vm.selectedBed!.placement.position).toEqual({ x: 0, y: 0 });
+  });
+
   it("releasing the key stops it, and so does the window losing focus", async () => {
     const vm = await makeVm();
     vm.setViewMode("3d");

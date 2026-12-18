@@ -35,6 +35,17 @@ describe("stepCamera", () => {
     expect(-stepCamera(near, keys("ArrowUp"), 1, limits)!.target.z).toBeCloseTo(CAMERA_MIN_PAN_SPEED, 6);
   });
 
+  it("W/A/S/D move exactly like the arrow keys, with or without Shift", () => {
+    for (const [letter, arrow] of [["KeyW", "ArrowUp"], ["KeyA", "ArrowLeft"], ["KeyS", "ArrowDown"], ["KeyD", "ArrowRight"]]) {
+      expect(stepCamera(pose(), keys(letter), 0.1, limits)).toEqual(stepCamera(pose(), keys(arrow), 0.1, limits));
+      expect(stepCamera(pose(), keys("ShiftLeft", letter), 0.1, limits)).toEqual(stepCamera(pose(), keys("ShiftLeft", arrow), 0.1, limits));
+    }
+  });
+
+  it("opposite keys cancel out, even across arrows and letters", () => {
+    expect(stepCamera(pose(), keys("ArrowUp", "KeyS"), 0.1, limits)).toBeNull();
+  });
+
   it("Shift+Right turns the view right around a fixed target", () => {
     const next = stepCamera(pose(), keys("ShiftLeft", "ArrowRight"), 0.1, limits)!;
     expect(next.target).toEqual({ x: 0, y: 0, z: 0 });
