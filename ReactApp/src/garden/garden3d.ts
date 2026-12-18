@@ -251,3 +251,85 @@ export const plantNoise = (x: number, y: number, k: number): number => {
   const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453;
   return v - Math.floor(v);
 };
+
+// ---------- keyboard navigation (prototype) ----------
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Where the 3D camera is and the point it orbits and looks at. */
+export interface CameraPose {
+  position: Vec3;
+  target: Vec3;
+}
+
+export interface CameraLimits {
+  minDistance: number;
+  maxDistance: number;
+  /** Polar angle from straight down onto the target (0) towards the horizon, in radians. */
+  minPolar: number;
+  maxPolar: number;
+}
+
+/** KeyboardEvent.code values that move the 3D camera. */
+export const CAMERA_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+
+/** Turn speed for Shift+Left/Right and tilt speed for Shift+Up/Down, in radians a second. */
+export const CAMERA_TURN_SPEED = 1.4;
+export const CAMERA_TILT_SPEED = 0.9;
+/** Zoom: the distance shrinks or grows by e^(rate) each second. */
+export const CAMERA_ZOOM_RATE = 1.2;
+/** Panning covers this fraction of the camera's distance each second (so it feels the same zoomed in or out), but no less than the minimum. */
+export const CAMERA_PAN_RATE = 0.8;
+export const CAMERA_MIN_PAN_SPEED = 1.5;
+
+const held = (keys: ReadonlySet<string>, ...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * One frame of keyboard camera movement, or null when no camera key is held.
+ *
+ * Up/Down move forward and back along the ground in the direction the camera faces; Left/Right slide sideways. With Shift,
+ * Left/Right turn the view around the target and Up/Down tilt the camera higher or lower. +/- zoom in and out. Moving
+ * carries the target along, so the camera keeps its angle; turning, tilting and zooming keep the target where it is.
+ */
+export const stepCamera = (pose: CameraPose, keys: ReadonlySet<string>, dt: number, limits: CameraLimits): CameraPose | null => {
+  const forward = held(keys, "ArrowUp") - held(keys, "ArrowDown");
+  const side = held(keys, "ArrowRight") - held(keys, "ArrowLeft");
+  const zoom = held(keys, "Equal", "NumpadAdd") - held(keys, "Minus", "NumpadSubtract");
+  if (!forward && !side && !zoom) return null;
+  const shift = held(keys, "ShiftLeft", "ShiftRight") === 1;
+
+  const { position: p, target: t } = pose;
+  const off = { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z };
+  let r = Math.hypot(off.x, off.y, off.z) || 1;
+  let theta = Math.atan2(off.x, off.z); // azimuth around the vertical
+  let phi = Math.acos(clamp(off.y / r, -1, 1)); // 0 = looking straight down
+  const target = { ...t };
+
+  if (shift) {
+    theta -= side * CAMERA_TURN_SPEED * dt; // a smaller azimuth turns the view to the right
+    phi -= forward * CAMERA_TILT_SPEED * dt; // Up raises the camera
+  } else if (forward || side) {
+    const speed = Math.max(CAMERA_MIN_PAN_SPEED, r * CAMERA_PAN_RATE) * dt;
+    // Along the ground: forward points from the camera towards the target; right is forward turned a quarter clockwise.
+    const f = { x: -Math.sin(theta), z: -Math.cos(theta) };
+    const right = { x: Math.cos(theta), z: -Math.sin(theta) };
+    target.x += (f.x * forward + right.x * side) * speed;
+    target.z += (f.z * forward + right.z * side) * speed;
+  }
+  r = clamp(r * Math.exp(-zoom * CAMERA_ZOOM_RATE * dt), limits.minDistance, limits.maxDistance);
+  phi = clamp(phi, limits.minPolar, limits.maxPolar);
+
+  return {
+    target,
+    position: {
+      x: target.x + r * Math.sin(phi) * Math.sin(theta),
+      y: target.y + r * Math.cos(phi),
+      z: target.z + r * Math.sin(phi) * Math.cos(theta),
+    },
+  };
+};

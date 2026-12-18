@@ -456,7 +456,7 @@ export const Garden = observer(() => {
                 data-testid="garden-3d-hint"
               >
                 <Typography variant="caption" color="text.secondary">
-                  Drag to orbit · right-drag to pan · scroll to zoom · click a bed to select it · switch to Plan to edit
+                  Drag or Shift+arrows to turn · arrows or right-drag to move · scroll or +/− to zoom · click a bed to select it
                 </Typography>
               </Paper>
             </div>
@@ -594,7 +594,7 @@ export const Garden = observer(() => {
         <details>
           <summary style={{ cursor: "pointer", fontSize: 13, color: "rgba(0,0,0,0.6)" }}>Mouse and keyboard help</summary>
         <Typography variant="caption" color="text.secondary">
-          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it. Drag a ruler's end handles to resize it, its centre dot to move it, or its round handle to rotate it; rulers are temporary. Select a bed, search for a crop in its panel and use Draw rectangle or Draw polygon to mark where it grows; drag a planting area to move it. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers.
+          Pick Polygon and click each corner: hold Shift to lock an edge to 0°, 45° or 90°, click the first corner or press Enter to close, Backspace removes the last corner. Pick Rectangle (drag corner to corner) or Circle (drag from the centre outward) to draw a bed; Esc cancels. Click a bed to select it, drag to move it, drag the handle to rotate (hold Shift for free rotation), and use the arrow keys to nudge. Drag the square handles to resize or reshape the selected bed; on a polygon, double-click an edge to add a corner, and select a corner then press Delete (or right-click it) to remove it. Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes. Pick Ruler and drag anywhere to measure a distance (hold Shift for 0°, 45° or 90°); a ruler that starts near a bed edge snaps to it. Drag a ruler's end handles to resize it, its centre dot to move it, or its round handle to rotate it; rulers are temporary. Select a bed, search for a crop in its panel and use Draw rectangle or Draw polygon to mark where it grows; drag a planting area to move it. Scroll or pinch to zoom. Hold Space and drag, or middle-drag, to pan; on touch, drag with two fingers. In the 3D view, drag to turn the view and right-drag to move it; the arrow keys move forward, back and sideways, Shift with the arrows turns and tilts, and + / − zoom.
         </Typography>
         </details>
       </Stack>

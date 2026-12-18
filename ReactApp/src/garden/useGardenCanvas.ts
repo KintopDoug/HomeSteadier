@@ -49,7 +49,7 @@ export const useGardenCanvas = (viewModel: GardenViewModel, canvasRef: RefObject
       if (used) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => viewModel.handleKeyUp(e.code);
-    const blur = () => viewModel.setSpaceDown(false);
+    const blur = () => viewModel.releaseKeys();
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);

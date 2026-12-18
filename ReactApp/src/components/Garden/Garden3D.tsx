@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { observer } from "mobx-react-lite";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, OrbitControls, Sky } from "@react-three/drei";
 import * as THREE from "three";
 import { layoutPlants, type PlacedPlant } from "../../garden/plantLayout";
@@ -11,6 +11,8 @@ import {
   bedOutline,
   plantModel,
   plantNoise,
+  stepCamera,
+  type CameraLimits,
   type PlantModel,
   type Primitive,
 } from "../../garden/garden3d";
@@ -241,6 +243,23 @@ const FrameCamera = ({ cx, cz, size }: { cx: number; cz: number; size: number })
   return null;
 };
 
+/**
+ * Moves the camera while camera keys are held (see `stepCamera` for the controls). The keys are tracked by the view model
+ * from window key events; this only reads them once a frame and applies the step to the camera and the orbit controls.
+ */
+const KeyboardCamera = ({ keys, limits }: { keys: ReadonlySet<string>; limits: CameraLimits }) => {
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+  useFrame(({ camera }, delta) => {
+    if (keys.size === 0 || !controls) return;
+    const next = stepCamera({ position: camera.position, target: controls.target }, keys, Math.min(delta, 0.1), limits);
+    if (!next) return;
+    camera.position.set(next.position.x, next.position.y, next.position.z);
+    controls.target.set(next.target.x, next.target.y, next.target.z);
+    controls.update();
+  });
+  return null;
+};
+
 /** Sun from the upper left of the plan (north-west), so shadows fall down-right just as in the 2D view. */
 const SUN_DIRECTION = new THREE.Vector3(-0.55, 1, -0.75).normalize();
 
@@ -255,6 +274,7 @@ const Garden3D = observer(({ viewModel }: { viewModel: GardenViewModel }) => {
   const ground = Math.max(60, size * 8);
   const grass = getTextures().grass;
   const sunTarget = useMemo(() => new THREE.Object3D(), []);
+  const limits: CameraLimits = { minDistance: 0.6, maxDistance: ground * 0.6, minPolar: 0.05, maxPolar: Math.PI / 2 - 0.06 };
   grass.repeat.set(ground / 1.5, ground / 1.5);
   return (
     <Canvas
@@ -292,7 +312,8 @@ const Garden3D = observer(({ viewModel }: { viewModel: GardenViewModel }) => {
         <Bed key={bed.id} bed={bed} selected={bed.id === viewModel.selectedBedId} onSelect={viewModel.selectBed} />
       ))}
       <FrameCamera cx={cx} cz={cz} size={size} />
-      <OrbitControls maxPolarAngle={Math.PI / 2 - 0.06} minDistance={0.6} maxDistance={ground * 0.6} enableDamping makeDefault />
+      <KeyboardCamera keys={viewModel.cameraKeys} limits={limits} />
+      <OrbitControls maxPolarAngle={limits.maxPolar} minDistance={limits.minDistance} maxDistance={limits.maxDistance} enableDamping makeDefault />
     </Canvas>
   );
 });

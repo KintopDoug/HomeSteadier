@@ -1,4 +1,5 @@
 import { makeAutoObservable, runInAction } from "mobx";
+import { CAMERA_KEYS } from "../garden/garden3d";
 import { GardenApi } from "../api/GardenApi";
 import { getApiErrorMessage } from "../api/apiErrors";
 import type { GardenBedRequest } from "../models/request/GardenBedRequest";
@@ -258,6 +259,11 @@ export class GardenViewModel {
   isPanning = false;
   /** Prototype (garden-canvas-restyle): the editable 2D plan, or the read-only 3D view. */
   viewMode: "2d" | "3d" = "2d";
+  /**
+   * Prototype: keys held for moving the 3D camera, by KeyboardEvent.code. The 3D view reads it every frame, so it is left
+   * out of MobX (see the constructor) and changing it re-renders nothing.
+   */
+  readonly cameraKeys = new Set<string>();
 
   /** Active tool. Drawing tools turn a drag into a `BedDraft` (see garden/drawing.ts). */
   tool: ToolId = "select";
@@ -356,7 +362,7 @@ export class GardenViewModel {
 
   constructor(farmId: string | number | undefined) {
     this.farmId = farmId === undefined ? undefined : Number(farmId);
-    makeAutoObservable(this, {}, { autoBind: true });
+    makeAutoObservable(this, { cameraKeys: false }, { autoBind: true });
   }
 
   /** Polygon edge-length labels appear only on the selected bed, so the unselected plan stays uncluttered. */
@@ -994,6 +1000,7 @@ export class GardenViewModel {
   /** Switching to 3D drops any half-drawn shape and goes back to Select: nothing can be drawn in 3D. */
   setViewMode(mode: "2d" | "3d") {
     if (mode === "3d") this.setTool("select");
+    this.cameraKeys.clear();
     this.viewMode = mode;
   }
 
@@ -1679,6 +1686,18 @@ export class GardenViewModel {
       this.requestDelete();
       return true;
     }
+    // In 3D the arrows (and +/-) drive the camera instead of nudging the selected bed; Shift is tracked so that Shift+arrows
+    // can turn and tilt, but the Shift press itself is left to the browser.
+    if (this.viewMode === "3d") {
+      if (input.code === "ShiftLeft" || input.code === "ShiftRight") {
+        this.cameraKeys.add(input.code);
+        return false;
+      }
+      if (CAMERA_KEYS.has(input.code) && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing) {
+        this.cameraKeys.add(input.code);
+        return true;
+      }
+    }
     const arrow = ARROWS[input.key];
     if (arrow && !input.altKey && !input.ctrlKey && !input.metaKey && !input.editing && this.nudge(arrow[0], arrow[1])) {
       return true;
@@ -1690,9 +1709,16 @@ export class GardenViewModel {
     return false;
   }
 
-  /** Key-up policy: releasing Space ends a pan. */
+  /** Key-up policy: releasing Space ends a pan; releasing a camera key stops the 3D camera moving that way. */
   handleKeyUp(code: string) {
     if (code === "Space") this.setSpaceDown(false);
+    this.cameraKeys.delete(code);
+  }
+
+  /** The window lost focus: no key-up will come, so let go of everything held. */
+  releaseKeys() {
+    this.setSpaceDown(false);
+    this.cameraKeys.clear();
   }
 
   // ---- pointer gestures ----
