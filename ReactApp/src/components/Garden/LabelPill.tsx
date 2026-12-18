@@ -8,7 +8,10 @@ export const LabelPill = ({ box }: { box: LabelBox }) => (
     width={box.width}
     height={box.height}
     rx={box.height / 2}
-    fill="#f4f1e8"
-    fillOpacity={0.75}
+    fill="#fffdf6"
+    fillOpacity={0.92}
+    stroke="#3b2a17"
+    strokeOpacity={0.18}
+    style={{ filter: "drop-shadow(0 1px 1.5px rgba(30, 20, 8, 0.35))" }}
   />
 );

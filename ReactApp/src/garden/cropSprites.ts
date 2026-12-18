@@ -26,7 +26,13 @@ const CROP_ICONS: Record<string, string> = {
   zucchini: "squash",
   "yellow-summer-squash": "squash",
   "butternut-squash": "squash",
-  pumpkin: "squash",
+  pumpkin: "pumpkin",
+  eggplant: "eggplant",
+  radish: "radish",
+  beet: "beet",
+  broccoli: "broccoli",
+  cauliflower: "broccoli",
+  sunflower: "sunflower",
   corn: "corn",
   basil: "basil",
   kale: "kale",
@@ -44,6 +50,7 @@ const FAMILY_ICONS: Record<string, string> = {
   amaryllidaceae: "amaryllidaceae",
   alliaceae: "amaryllidaceae",
   lamiaceae: "lamiaceae",
+  amaranthaceae: "amaranthaceae",
 };
 
 /** Family of each seeded crop (crop_types.csv); plantings carry only the crop name. A test keeps it in step with the CSV. */

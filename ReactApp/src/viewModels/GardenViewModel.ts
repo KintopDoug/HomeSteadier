@@ -256,6 +256,8 @@ export class GardenViewModel {
   height = 0;
   isSpaceDown = false;
   isPanning = false;
+  /** Prototype (garden-canvas-restyle): the editable 2D plan, or the read-only 3D view. */
+  viewMode: "2d" | "3d" = "2d";
 
   /** Active tool. Drawing tools turn a drag into a `BedDraft` (see garden/drawing.ts). */
   tool: ToolId = "select";
@@ -987,6 +989,12 @@ export class GardenViewModel {
   setTool(tool: ToolId) {
     this.cancelDrawing();
     this.tool = tool;
+  }
+
+  /** Switching to 3D drops any half-drawn shape and goes back to Select: nothing can be drawn in 3D. */
+  setViewMode(mode: "2d" | "3d") {
+    if (mode === "3d") this.setTool("select");
+    this.viewMode = mode;
   }
 
   /**

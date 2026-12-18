@@ -3,20 +3,22 @@ import type { PlantingShape } from "../../garden/planting";
 const points = (list: { x: number; y: number }[]) => list.map((p) => `${p.x},${p.y}`).join(" ");
 
 /** A planting shape as an SVG element in bed-local coordinates (the bed's group already translates and rotates). */
-export const ShapeElement = ({ shape, testId, colour, fill, dashed, onPointerDown }: {
+export const ShapeElement = ({ shape, testId, colour, fill, dashed, onPointerDown, fillOpacity = 0.35, strokeWidth = 2 }: {
   shape: PlantingShape;
   testId?: string;
   colour: string;
   fill: string;
   dashed: boolean;
+  fillOpacity?: number;
+  strokeWidth?: number;
   onPointerDown?: (e: React.PointerEvent) => void;
 }) => {
   const common = {
     "data-testid": testId,
     fill,
-    fillOpacity: 0.35,
+    fillOpacity,
     stroke: colour,
-    strokeWidth: 2,
+    strokeWidth,
     strokeDasharray: dashed ? "6 4" : undefined,
     vectorEffect: "non-scaling-stroke" as const,
     onPointerDown,
