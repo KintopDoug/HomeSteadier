@@ -81,8 +81,10 @@ describe("fillBedShape (#195)", () => {
     const vertices = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }];
     const shape = fillBedShape({ kind: "polygon", vertices });
     expect(shape).toEqual({ kind: "polygon", vertices });
-    expect(shape).not.toBe({ kind: "polygon", vertices });
-    if (shape.kind === "polygon") expect(shape.vertices[0]).not.toBe(vertices[0]);
+    if (shape.kind === "polygon") {
+      expect(shape.vertices).not.toBe(vertices);
+      expect(shape.vertices[0]).not.toBe(vertices[0]);
+    }
   });
 
   it("turns a circle into a polygon with at most 50 corners", () => {
