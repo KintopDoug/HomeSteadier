@@ -72,6 +72,35 @@ export const toPlantingRequest = (cropTypeId: number, shape: PlantingShape): Pla
         geometry: { vertices: shape.vertices.map((v) => ({ x: round6(v.x), y: round6(v.y) })) },
       };
 
+/** Corners of the polygon that stands in for a circle bed (the API allows at most 50 vertices). */
+export const FILL_CIRCLE_CORNERS = 48;
+/** How far the circle's corners sit inside the rim, in metres: more than `toPlantingRequest`'s micrometre rounding can move a point. */
+const FILL_CIRCLE_INSET = 2e-6;
+
+/**
+ * The planting area that covers a whole bed (#195), in bed-local coordinates. A rectangle or polygon bed is copied
+ * unchanged; a circle becomes a regular polygon whose corners sit just inside the rim so micrometre rounding can never
+ * push one outside (the server's inside-the-bed check has no tolerance).
+ */
+export const fillBedShape = (bed: BedShape): PlantingShape => {
+  switch (bed.kind) {
+    case "rectangle":
+      return { kind: "rectangle", x: 0, y: 0, width: bed.width, length: bed.length };
+    case "polygon":
+      return { kind: "polygon", vertices: bed.vertices.map((v) => ({ x: v.x, y: v.y })) };
+    case "circle": {
+      const r = Math.max(bed.radius - FILL_CIRCLE_INSET, 0);
+      return {
+        kind: "polygon",
+        vertices: Array.from({ length: FILL_CIRCLE_CORNERS }, (_, i) => {
+          const a = (2 * Math.PI * i) / FILL_CIRCLE_CORNERS;
+          return { x: r * Math.cos(a), y: r * Math.sin(a) };
+        }),
+      };
+    }
+  }
+};
+
 /** Corner points of a planting shape, bed-local. */
 export const plantingOutline = (s: PlantingShape): Point[] =>
   s.kind === "polygon"

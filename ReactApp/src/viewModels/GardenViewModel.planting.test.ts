@@ -115,6 +115,37 @@ describe("planting areas", () => {
     expect(vm.history.undo.at(-1)?.kind).toBe("plantingCreate");
   });
 
+  it("fills the whole bed with one saved area and one undo step", async () => {
+    const vm = await makeVm();
+    expect(await vm.fillBed()).toBe(true);
+    expect(createPlanting).toHaveBeenCalledTimes(1);
+    const request = createPlanting.mock.calls[0][2];
+    expect(request.shapeType).toBe("rectangle");
+    expect(request.geometry).toEqual({ x: 0, y: 0, width: 2, length: 1 });
+    expect(vm.beds[0].plantings).toHaveLength(1);
+    expect(vm.selectedPlantingId).toBe(vm.beds[0].plantings[0].id);
+    expect(vm.history.undo.at(-1)?.kind).toBe("plantingCreate");
+  });
+
+  it("will not fill without a crop, and adds a second area over an existing one", async () => {
+    const vm = await makeVm();
+    vm.setPlantingCrop(null);
+    expect(await vm.fillBed()).toBe(false);
+    expect(createPlanting).not.toHaveBeenCalled();
+    vm.setPlantingCrop(tomato);
+    await vm.fillBed();
+    await vm.fillBed();
+    expect(vm.beds[0].plantings).toHaveLength(2);
+  });
+
+  it("reports a failed fill and leaves the bed unchanged", async () => {
+    const vm = await makeVm();
+    createPlanting.mockRejectedValueOnce(new Error("boom"));
+    expect(await vm.fillBed()).toBe(false);
+    expect(vm.beds[0].plantings).toHaveLength(0);
+    expect(vm.plantingError).toBeTruthy();
+  });
+
   it("works on an unrotated bed too", async () => {
     const vm = await makeVm(0);
     vm.startPlantingDraw("rectangle");

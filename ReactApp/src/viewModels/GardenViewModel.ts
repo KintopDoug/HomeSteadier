@@ -66,6 +66,7 @@ import {
 } from "../garden/history";
 import {
   clonePlanting,
+  fillBedShape,
   outlineInsideBed,
   plantingInsideBed,
   plantingOutline,
@@ -1374,6 +1375,15 @@ export class GardenViewModel {
     }
     this.clearPlantingDraft();
     void this.savePlanting(shape);
+  }
+
+  /** Fills the whole selected bed with the picked crop (#195) as one planting area, saved like a drawn one. */
+  async fillBed(): Promise<boolean> {
+    const bed = this.selectedBed;
+    if (!bed || !this.plantingCrop || this.pending || this.interaction || this.isSavingPlanting) return false;
+    this.cancelPlantingDraw();
+    this.plantingRefusal = null;
+    return this.savePlanting(fillBedShape(bed.placement.shape));
   }
 
   /** Creates a planting area with the picked crop in the selected bed. Resolves true when it was saved. */
