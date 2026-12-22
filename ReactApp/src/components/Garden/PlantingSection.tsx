@@ -131,6 +131,15 @@ export const PlantingSection = observer(({ viewModel, bed }: { viewModel: Garden
         >
           Draw polygon
         </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={!crop || viewModel.isSavingPlanting}
+          data-testid="planting-fill-bed"
+          onClick={() => void viewModel.fillBed()}
+        >
+          Fill bed
+        </Button>
       </Stack>
       {!crop && (
         <Typography variant="caption" color="text.secondary">

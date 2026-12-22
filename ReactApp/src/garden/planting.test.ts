@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  FILL_CIRCLE_CORNERS,
+  fillBedShape,
   outlineInsideBed,
   plantCount,
   plantingArea,
@@ -67,5 +69,42 @@ describe("planting maths", () => {
   it("translates both shapes", () => {
     expect(translatePlanting(rect(0, 0, 1, 1), 0.5, -0.5)).toEqual(rect(0.5, -0.5, 1, 1));
     expect(translatePlanting({ kind: "polygon", vertices: [{ x: 0, y: 0 }] }, 1, 1)).toEqual({ kind: "polygon", vertices: [{ x: 1, y: 1 }] });
+  });
+});
+
+describe("fillBedShape (#195)", () => {
+  it("copies a rectangle bed exactly, centred", () => {
+    expect(fillBedShape({ kind: "rectangle", width: 0.762, length: 1.2192 })).toEqual(rect(0, 0, 0.762, 1.2192));
+  });
+
+  it("copies a polygon bed's vertices", () => {
+    const vertices = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }];
+    const shape = fillBedShape({ kind: "polygon", vertices });
+    expect(shape).toEqual({ kind: "polygon", vertices });
+    expect(shape).not.toBe({ kind: "polygon", vertices });
+    if (shape.kind === "polygon") expect(shape.vertices[0]).not.toBe(vertices[0]);
+  });
+
+  it("turns a circle into a polygon with at most 50 corners", () => {
+    const shape = fillBedShape({ kind: "circle", radius: 1 });
+    expect(shape.kind).toBe("polygon");
+    if (shape.kind === "polygon") expect(shape.vertices).toHaveLength(FILL_CIRCLE_CORNERS);
+    expect(FILL_CIRCLE_CORNERS).toBeLessThanOrEqual(50);
+  });
+
+  it("keeps every circle corner inside the radius after micrometre rounding", () => {
+    for (const radius of [0.3, 0.65, 0.7071067811865476, 1, 1.2345678, 2.5, 3.333333, 10]) {
+      const bedShape: BedShape = { kind: "circle", radius };
+      const request = toPlantingRequest(1, fillBedShape(bedShape));
+      for (const v of request.geometry?.vertices ?? []) {
+        expect(Number(v.x) ** 2 + Number(v.y) ** 2).toBeLessThanOrEqual(radius * radius);
+      }
+      expect(plantingInsideBed(fillBedShape(bedShape), bedShape)).toBe(true);
+    }
+  });
+
+  it("is inside its own bed for every shape", () => {
+    const l: BedShape = { kind: "polygon", vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }, { x: 0, y: 2 }] };
+    for (const b of [bed, l]) expect(plantingInsideBed(fillBedShape(b), b)).toBe(true);
   });
 });

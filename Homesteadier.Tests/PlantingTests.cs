@@ -232,6 +232,25 @@ public class PlantingTests
     }
 
     [Fact]
+    public async Task A_filled_circle_bed_polygon_just_inside_the_rim_is_accepted_and_one_outside_is_not()
+    {
+        // The 48-corner polygon the client's "Fill bed" sends, its corners 2 micrometres inside the rim.
+        var circle = await NewBedAsync(new GardenBedRequest
+        {
+            Name = "Round",
+            ShapeType = "circle",
+            Geometry = new GardenBedGeometry { Radius = 0.65m },
+        });
+        var tomato = await TomatoAsync(circle.Owner);
+        var filled = await circle.Owner.PostAsync(circle.Plantings, PolyArea(tomato.Id, (0.649998m, 0.000000m), (0.644437m, 0.084842m), (0.627850m, 0.168232m), (0.600520m, 0.248743m), (0.562915m, 0.324999m), (0.515678m, 0.395694m), (0.459618m, 0.459618m), (0.395694m, 0.515678m), (0.324999m, 0.562915m), (0.248743m, 0.600520m), (0.168232m, 0.627850m), (0.084842m, 0.644437m), (0.000000m, 0.649998m), (-0.084842m, 0.644437m), (-0.168232m, 0.627850m), (-0.248743m, 0.600520m), (-0.324999m, 0.562915m), (-0.395694m, 0.515678m), (-0.459618m, 0.459618m), (-0.515678m, 0.395694m), (-0.562915m, 0.324999m), (-0.600520m, 0.248743m), (-0.627850m, 0.168232m), (-0.644437m, 0.084842m), (-0.649998m, 0.000000m), (-0.644437m, -0.084842m), (-0.627850m, -0.168232m), (-0.600520m, -0.248743m), (-0.562915m, -0.324999m), (-0.515678m, -0.395694m), (-0.459618m, -0.459618m), (-0.395694m, -0.515678m), (-0.324999m, -0.562915m), (-0.248743m, -0.600520m), (-0.168232m, -0.627850m), (-0.084842m, -0.644437m), (-0.000000m, -0.649998m), (0.084842m, -0.644437m), (0.168232m, -0.627850m), (0.248743m, -0.600520m), (0.324999m, -0.562915m), (0.395694m, -0.515678m), (0.459618m, -0.459618m), (0.515678m, -0.395694m), (0.562915m, -0.324999m), (0.600520m, -0.248743m), (0.627850m, -0.168232m), (0.644437m, -0.084842m)));
+        Assert.Equal(HttpStatusCode.Created, filled.StatusCode);
+        Assert.Single(Assert.Single(await BedsAsync(circle)).Plantings);
+
+        // Denial: the same polygon pushed past the rim is refused.
+        await AssertInvalidAsync(circle, PolyArea(tomato.Id, (0.65m, 0.000001m), (0m, 0.5m), (0m, 0m)), "geometry", expectedExisting: 1);
+    }
+
+    [Fact]
     public async Task An_area_flush_with_the_edge_of_a_rectangle_circle_or_polygon_bed_is_accepted_but_a_hair_outside_is_not()
     {
         // 30 in x 48 in: an odd number of 6 in steps wide, so the edge is not on the grid (#196).
