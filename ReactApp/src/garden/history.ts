@@ -9,10 +9,10 @@
 export const MAX_HISTORY = 50;
 
 export interface HistoryEntry<TBed, TState, TPlanting = never> {
-  kind: "create" | "delete" | "edit" | "plantingCreate" | "plantingDelete" | "plantingEdit";
+  kind: "create" | "paste" | "delete" | "edit" | "plantingCreate" | "plantingDelete" | "plantingEdit";
   /** The bed the entry points at. Remapped when undoing a delete (or redoing a create) gives the bed a new id. */
   bedId: number;
-  /** create / delete: the bed as it was. */
+  /** create / paste / delete: the bed as it was. A paste (#194) carries its plantings, so redo re-creates both. */
   bed?: TBed;
   /** edit: the bed's state before and after. */
   before?: TState;
