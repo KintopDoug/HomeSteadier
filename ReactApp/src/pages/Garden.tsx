@@ -95,6 +95,16 @@ export const Garden = observer(() => {
             {viewModel.historyMessage}
           </Alert>
         )}
+        {viewModel.isPasting && (
+          <Alert severity="info" data-testid="paste-status">
+            Copying…
+          </Alert>
+        )}
+        {viewModel.pasteMessage && (
+          <Alert severity="warning" data-testid="paste-message" onClose={viewModel.dismissPasteMessage}>
+            {viewModel.pasteMessage}
+          </Alert>
+        )}
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }} role="toolbar" aria-label="Garden view">
           <IconButton aria-label="Zoom out" onClick={viewModel.zoomOut}>
             <RemoveIcon />

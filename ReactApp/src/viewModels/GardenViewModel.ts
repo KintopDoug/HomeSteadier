@@ -34,7 +34,7 @@ import {
 } from "../garden/polygonDraw";
 import { RULER_MIN_PX, dragRulerEnd, lockAngle, moveRuler, rotateRuler, rulerLength, snapRulerStart, type Ruler } from "../garden/ruler";
 import { snapPlantingMove, snapPlantingPoint } from "../garden/plantingSnap";
-import { snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
+import { gridSizeMetres, snapStepMetres, snapToStep, type UnitSystem } from "../garden/units";
 import {
   MAX_DIMENSION_M,
   dragHandle,
@@ -114,6 +114,19 @@ export interface BedState {
   placement: BedPlacement;
   details: BedDetails;
 }
+
+/** What Ctrl+C keeps (#194): a copy of the bed, with its plantings, that does not follow later edits to the original. */
+interface BedClipboard {
+  name: string;
+  sunlightHours: number;
+  placement: BedPlacement;
+  plantings: Array<{ cropTypeId: number; shape: PlantingShape }>;
+  /** Pastes made from this snapshot, so each one steps one more offset. */
+  pasted: number;
+}
+
+const COPY_SUFFIX = " (copy)";
+const MAX_NAME_LENGTH = 255;
 
 type BedHistoryEntry = HistoryEntry<GardenBed, BedState, PlantingArea>;
 
@@ -294,6 +307,12 @@ export class GardenViewModel {
 
   /** Undo/redo steps for this session and garden (#85). Replaced, never mutated; see garden/history.ts. */
   history: History<GardenBed, BedState, PlantingArea> = emptyHistory();
+  /** The in-app clipboard (#194). Lives for this page visit only. */
+  clipboard: BedClipboard | null = null;
+  /** True while a paste is being saved; blocks a second paste. */
+  isPasting = false;
+  /** Why the last paste was refused, or which plantings were not copied. */
+  pasteMessage: string | null = null;
   /** True while an undo or redo is being applied to the API. */
   isUndoing = false;
   /** Why the last undo/redo was skipped, shown without blocking. */
@@ -823,7 +842,7 @@ export class GardenViewModel {
 
   /** Undo/redo wait while anything is being saved, so the step they apply is the one the user sees. */
   private get historyBlocked() {
-    return this.isUndoing || this.isSaving || this.isDeleting || this.pending !== null || this.interaction !== null || this.inFlight.size > 0 || this.polygonVertices.length > 0 || this.isSavingPlanting || this.plantingMove !== null;
+    return this.isUndoing || this.isSaving || this.isDeleting || this.pending !== null || this.interaction !== null || this.inFlight.size > 0 || this.polygonVertices.length > 0 || this.isSavingPlanting || this.plantingMove !== null || this.isPasting;
   }
 
   dismissHistoryMessage() {
@@ -873,8 +892,8 @@ export class GardenViewModel {
     if (entry.kind === "plantingCreate" || entry.kind === "plantingDelete" || entry.kind === "plantingEdit") {
       return this.applyPlanting(entry, direction, gardenId);
     }
-    // create is undone by deleting; delete is undone by creating (and the reverse for redo).
-    const removes = (entry.kind === "create") === (direction === "undo");
+    // create/paste are undone by deleting; delete is undone by creating (and the reverse for redo).
+    const removes = (entry.kind === "create" || entry.kind === "paste") === (direction === "undo");
     if (entry.kind !== "edit") {
       if (removes) {
         if (!this.beds.some((b) => b.id === entry.bedId)) throw new Error("That bed no longer exists.");
@@ -894,7 +913,14 @@ export class GardenViewModel {
         this.lastSavedDetails.set(bed.id, detailsOf(bed));
         this.selectBed(bed.id);
       });
-      return { ...entry, bedId: bed.id, bed: cloneBed(bed) };
+      if (entry.kind === "paste") {
+        // A paste is one step: redo brings back the plantings with the bed.
+        for (const planting of source.plantings) {
+          const area = toPlantingArea(await GardenApi.createPlantingAsync(gardenId, bed.id, toPlantingRequest(planting.cropTypeId, planting.shape)));
+          if (area) runInAction(() => this.beds.find((b) => b.id === bed.id)?.plantings.push(area));
+        }
+      }
+      return { ...entry, bedId: bed.id, bed: cloneBed(this.beds.find((b) => b.id === bed.id) ?? bed) };
     }
     const bed = this.beds.find((b) => b.id === entry.bedId);
     if (!bed) throw new Error("That bed no longer exists.");
@@ -957,6 +983,81 @@ export class GardenViewModel {
       this.confirmingDelete = false;
       this.selectBed(null);
     }
+  }
+
+  // ---- copy and paste (#194) ----
+  /** Ctrl+C: keeps a snapshot of the selected bed. Returns false (and does nothing) when there is nothing to copy right now. */
+  copyBed(): boolean {
+    const bed = this.selectedBed;
+    if (!bed || this.pending || this.interaction || this.drawing || this.isSaving || this.isPasting || this.polygonVertices.length > 0) return false;
+    this.clipboard = {
+      name: bed.name,
+      sunlightHours: bed.sunlightHours,
+      placement: clonePlacement(bed.placement),
+      plantings: bed.plantings.map((p) => ({ cropTypeId: p.cropTypeId, shape: clonePlanting(p).shape })),
+      pasted: 0,
+    };
+    this.pasteMessage = null;
+    return true;
+  }
+
+  /** Ctrl+V: saves a new bed from the clipboard, one grid step further right and down each time. Resolves true when the bed was created. */
+  async pasteBed(): Promise<boolean> {
+    const clip = this.clipboard;
+    const gardenId = this.garden?.id;
+    if (!clip || gardenId === undefined || this.historyBlocked) return false;
+    const system = this.unitSystem;
+    const offset = gridSizeMetres(system) * (clip.pasted + 1);
+    const placement = clonePlacement(clip.placement);
+    placement.position = { x: snapToStep(placement.position.x + offset, system), y: snapToStep(placement.position.y + offset, system) };
+    this.pasteMessage = null;
+    if (Math.abs(placement.position.x) > MAX_DIMENSION_M || Math.abs(placement.position.y) > MAX_DIMENSION_M) {
+      this.pasteMessage = `The copy would be more than ${MAX_DIMENSION_M} m from the origin, so it was not pasted.`;
+      return false;
+    }
+    const name = clip.name.slice(0, MAX_NAME_LENGTH - COPY_SUFFIX.length) + COPY_SUFFIX;
+    this.isPasting = true;
+    try {
+      const created = toGardenBed(await GardenApi.createBedAsync(toNumber(gardenId), toRequest(name, clip.sunlightHours, placement)));
+      if (!created) throw new Error("The copy could not be read.");
+      runInAction(() => {
+        this.beds.push(created);
+        this.lastSaved.set(created.id, clonePlacement(created.placement));
+        this.lastSavedDetails.set(created.id, detailsOf(created));
+        clip.pasted += 1;
+        this.selectBed(created.id);
+      });
+      let failed = 0;
+      for (const planting of clip.plantings) {
+        try {
+          const area = toPlantingArea(await GardenApi.createPlantingAsync(toNumber(gardenId), created.id, toPlantingRequest(planting.cropTypeId, planting.shape)));
+          if (!area) throw new Error("unreadable");
+          runInAction(() => this.beds.find((b) => b.id === created.id)?.plantings.push(area));
+        } catch {
+          failed += 1;
+        }
+      }
+      runInAction(() => {
+        this.history = record(this.history, { kind: "paste", bedId: created.id, bed: cloneBed(this.beds.find((b) => b.id === created.id) ?? created) });
+        if (failed > 0) {
+          this.pasteMessage = `The bed was copied, but ${failed} of ${clip.plantings.length} planting areas could not be copied.`;
+        }
+      });
+      return true;
+    } catch (error) {
+      runInAction(() => {
+        this.pasteMessage = getApiErrorMessage(error, "Unable to copy the bed. Please try again.");
+      });
+      return false;
+    } finally {
+      runInAction(() => {
+        this.isPasting = false;
+      });
+    }
+  }
+
+  dismissPasteMessage() {
+    this.pasteMessage = null;
   }
 
   // ---- tools & drawing ----
@@ -1644,6 +1745,12 @@ export class GardenViewModel {
     }
     if ((input.ctrlKey || input.metaKey) && !input.altKey && !input.editing) {
       const k = input.key.toLowerCase();
+      if (k === "c" && !input.shiftKey) return this.copyBed();
+      if (k === "v" && !input.shiftKey) {
+        if (!this.clipboard) return false;
+        void this.pasteBed();
+        return true;
+      }
       if (k === "z" || k === "y") {
         if (k === "y" && input.metaKey && !input.ctrlKey) return false;
         if (k === "z" && !input.shiftKey) void this.undo();
