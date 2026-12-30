@@ -1484,11 +1484,12 @@ export class GardenViewModel {
     if (!bed || !this.plantingCrop || this.pending || this.interaction || this.isSavingPlanting) return false;
     this.cancelPlantingDraw();
     this.plantingRefusal = null;
-    return this.savePlanting(fillBedShape(bed.placement.shape));
+    // A circle's corners are already inset from the rim; a rectangle or polygon copies the bed's coordinates, which rounding could push outside.
+    return this.savePlanting(fillBedShape(bed.placement.shape), bed.placement.shape.kind !== "circle");
   }
 
   /** Creates a planting area with the picked crop in the selected bed. Resolves true when it was saved. */
-  async savePlanting(shape: PlantingShape): Promise<boolean> {
+  async savePlanting(shape: PlantingShape, exact = false): Promise<boolean> {
     const bed = this.selectedBed;
     const crop = this.plantingCrop;
     const gardenId = this.garden?.id;
@@ -1500,7 +1501,7 @@ export class GardenViewModel {
     this.isSavingPlanting = true;
     this.plantingError = null;
     try {
-      const created = toPlantingArea(await GardenApi.createPlantingAsync(toNumber(gardenId), bed.id, toPlantingRequest(crop.id, shape)));
+      const created = toPlantingArea(await GardenApi.createPlantingAsync(toNumber(gardenId), bed.id, toPlantingRequest(crop.id, shape, exact)));
       if (!created) throw new Error("The planting area could not be read.");
       runInAction(() => {
         bed.plantings.push(created);

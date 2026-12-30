@@ -105,6 +105,14 @@ describe("fillBedShape (#195)", () => {
     }
   });
 
+  it("sends a rectangle bed's size unrounded so a >6-decimal bed is not overshot (#209)", () => {
+    const wide: BedShape = { kind: "rectangle", width: 1.2345678, length: 0.7654321 };
+    const rounded = toPlantingRequest(1, fillBedShape(wide));
+    expect(Number(rounded.geometry?.width)).toBeGreaterThan(wide.width); // what the server rejected
+    const exact = toPlantingRequest(1, fillBedShape(wide), true);
+    expect(exact.geometry).toEqual({ x: 0, y: 0, width: 1.2345678, length: 0.7654321 });
+  });
+
   it("is inside its own bed for every shape", () => {
     const l: BedShape = { kind: "polygon", vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }, { x: 0, y: 2 }] };
     for (const b of [bed, l]) expect(plantingInsideBed(fillBedShape(b), b)).toBe(true);

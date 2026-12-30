@@ -31,7 +31,7 @@ export interface CropOption {
 }
 
 const EPS = 1e-9;
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+const roundMicro = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export const clonePlantingShape = (s: PlantingShape): PlantingShape =>
   s.kind === "polygon" ? { kind: "polygon", vertices: s.vertices.map((v) => ({ x: v.x, y: v.y })) } : { ...s };
@@ -58,9 +58,14 @@ export const toPlantingArea = (r: PlantingAreaResponse): PlantingArea | null => 
   };
 };
 
-/** The request body for a planting. Values are rounded to a micrometre so float noise never trips the server's inside-the-bed check. */
-export const toPlantingRequest = (cropTypeId: number, shape: PlantingShape): PlantingAreaRequest =>
-  shape.kind === "rectangle"
+/**
+ * The request body for a planting. Values are rounded to a micrometre so float noise never trips the server's inside-the-bed check.
+ * `exact` sends them as they are: filling a bed copies the bed's own coordinates, and rounding those to nearest could push
+ * an edge a micrometre outside a bed whose size has more than six decimals (#209).
+ */
+export const toPlantingRequest = (cropTypeId: number, shape: PlantingShape, exact = false): PlantingAreaRequest => {
+  const round6 = exact ? (n: number) => n : roundMicro;
+  return shape.kind === "rectangle"
     ? {
         cropTypeId,
         shapeType: "rectangle",
@@ -71,6 +76,7 @@ export const toPlantingRequest = (cropTypeId: number, shape: PlantingShape): Pla
         shapeType: "polygon",
         geometry: { vertices: shape.vertices.map((v) => ({ x: round6(v.x), y: round6(v.y) })) },
       };
+};
 
 /** Corners of the polygon that stands in for a circle bed (the API allows at most 50 vertices). */
 export const FILL_CIRCLE_CORNERS = 48;
